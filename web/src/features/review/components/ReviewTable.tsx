@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { AlertTriangle, Check, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, LoaderCircle, XCircle } from 'lucide-react'
 import type { ReviewItem, ReviewSample } from '@/types/domain'
 
 export type ReviewTableMode = 'review' | 'labeled'
@@ -12,11 +12,15 @@ type ReviewTableProps = {
   samplesById: Map<string, ReviewSample>
   activeItemId: string | null
   currentUserId: string
+  canAdminApprove?: boolean
+  approvalSavingSampleId?: string | null
+  onToggleSampleApproval?: (item: ReviewItem, approved: boolean) => void
   onOpenItem: (item: ReviewItem) => void
 }
 
 type IconComponent = typeof Check
 
+const ADMIN_APPROVAL_GRID_COLUMN = 'minmax(76px, 7fr)'
 const REVIEW_GRID_TEMPLATE_COLUMNS =
   'minmax(116px, 12fr) minmax(144px, 18fr) minmax(220px, 38fr) minmax(124px, 14fr) minmax(112px, 12fr) minmax(72px, 6fr)'
 const LABELED_GRID_TEMPLATE_COLUMNS =
@@ -58,10 +62,17 @@ function getLockLabel(sample: ReviewSample | undefined, userId: string): string 
 }
 
 function getDecisionLabel(
-  decision: string | null | undefined,
+  item: ReviewItem,
 ): { label: string; color: string; Icon: IconComponent } | null {
+  const decision = item.decision
   if (!decision) return null
   if (decision === 'accept') return { label: 'Accepted', color: '#34d399', Icon: Check }
+  if (decision === 'deny' && item.verdict === 'WRONG_LABEL') {
+    return { label: 'Keep current', color: '#f87171', Icon: XCircle }
+  }
+  if (decision === 'deny_keep' && item.verdict === 'UNREALISTIC_VALUE') {
+    return { label: 'Keep as-is', color: '#f87171', Icon: XCircle }
+  }
   if (decision === 'deny_keep') return { label: 'Kept', color: '#f87171', Icon: XCircle }
   if (decision === 'deny_remove') return { label: 'Removed', color: '#f87171', Icon: XCircle }
   return { label: 'Denied', color: '#f87171', Icon: XCircle }
@@ -104,17 +115,24 @@ function isActivationKey(event: KeyboardEvent<HTMLElement>): boolean {
   return event.key === 'Enter' || event.key === ' '
 }
 
+function getGridTemplateColumns(mode: ReviewTableMode, canAdminApprove: boolean): string {
+  const baseColumns = mode === 'labeled' ? LABELED_GRID_TEMPLATE_COLUMNS : REVIEW_GRID_TEMPLATE_COLUMNS
+  return canAdminApprove ? `${ADMIN_APPROVAL_GRID_COLUMN} ${baseColumns}` : baseColumns
+}
+
 export function ReviewTable({
   mode = 'review',
   items,
   samplesById,
   activeItemId,
   currentUserId,
+  canAdminApprove = false,
+  approvalSavingSampleId = null,
+  onToggleSampleApproval,
   onOpenItem,
 }: ReviewTableProps) {
   const parentRef = useRef<HTMLDivElement>(null)
-  const gridTemplateColumns =
-    mode === 'labeled' ? LABELED_GRID_TEMPLATE_COLUMNS : REVIEW_GRID_TEMPLATE_COLUMNS
+  const gridTemplateColumns = getGridTemplateColumns(mode, canAdminApprove)
 
   const rowVirtualizer = useVirtualizer({
     count: items.length,
@@ -156,6 +174,9 @@ export function ReviewTable({
               alignItems: 'center',
             }}
           >
+            {canAdminApprove ? (
+              <div role="columnheader" style={TH_STYLE}>100%</div>
+            ) : null}
             {mode === 'labeled' ? (
               <>
                 <div role="columnheader" style={TH_STYLE}>Labeled at</div>
@@ -191,10 +212,13 @@ export function ReviewTable({
             const sample = samplesById.get(item.sample_row_id)
             const lockLabel = getLockLabel(sample, currentUserId)
             const badge = VERDICT_BADGE[item.verdict]
-            const decisionLabel = getDecisionLabel(item.decision)
+            const decisionLabel = getDecisionLabel(item)
             const isActive = activeItemId === item.id
             const BadgeIcon = badge?.Icon
             const DecisionIcon = decisionLabel?.Icon
+            const isAdminApproved = sample?.admin_approved_at != null
+            const isApprovalSaving = approvalSavingSampleId === item.sample_row_id
+            const approvalDisabled = !sample || approvalSavingSampleId !== null || !onToggleSampleApproval
 
             const rowBg = isActive
               ? 'rgba(96,165,250,0.08)'
@@ -247,6 +271,47 @@ export function ReviewTable({
                   ;(e.currentTarget as HTMLElement).style.background = rowBg
                 }}
               >
+                {canAdminApprove ? (
+                  <div style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                    <button
+                      type="button"
+                      aria-pressed={isAdminApproved}
+                      aria-label={`${isAdminApproved ? 'Unmark' : 'Mark'} ${item.sample_key} as 100% OK`}
+                      title={isAdminApproved ? 'Admin approved' : 'Mark 100% OK'}
+                      disabled={approvalDisabled}
+                      onMouseDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        if (!sample || !onToggleSampleApproval) return
+                        onToggleSampleApproval(item, !isAdminApproved)
+                      }}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-[background-color,border-color,color,opacity] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa] disabled:cursor-not-allowed disabled:opacity-45"
+                      style={{
+                        background: isAdminApproved ? 'rgba(52,211,153,0.12)' : '#111722',
+                        borderColor: isAdminApproved ? 'rgba(52,211,153,0.35)' : '#343b50',
+                        color: isAdminApproved ? '#34d399' : '#aeb7c8',
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-4 items-center justify-center rounded-sm border"
+                        style={{
+                          borderColor: isAdminApproved ? '#34d399' : '#3a4258',
+                          background: isAdminApproved ? 'rgba(52,211,153,0.16)' : 'transparent',
+                        }}
+                      >
+                        {isApprovalSaving ? (
+                          <LoaderCircle className="h-3 w-3 animate-spin" />
+                        ) : isAdminApproved ? (
+                          <Check className="h-3 w-3" />
+                        ) : null}
+                      </span>
+                      OK
+                    </button>
+                  </div>
+                ) : null}
+
                 {mode === 'labeled' ? (
                   <div
                     style={{

@@ -23,6 +23,7 @@ type ReviewPageProps = {
   session: Session
   onSignOut: () => void
   canShowAdmin: boolean
+  adminProjectIds: Set<string>
 }
 
 const ALL_ENTITY_TYPES = '__all__'
@@ -105,7 +106,12 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debouncedValue
 }
 
-export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps) {
+export function ReviewPage({
+  session,
+  onSignOut,
+  canShowAdmin,
+  adminProjectIds,
+}: ReviewPageProps) {
   // ── Local UI state ─────────────────────────────────────────────
   const [verdictFilter, setVerdictFilter] = useState<VerdictFilter>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
@@ -145,6 +151,7 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
     openItem,
     submitDecision,
     saveSampleMask,
+    setSampleAdminApproval,
     releaseLock,
   } = useReviewWorkspace(session, {
     verdict: activeVerdictFilter,
@@ -156,11 +163,13 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
   const submittedItemIdsRef = useRef<Set<string>>(new Set())
   const decisionInFlightItemIdRef = useRef<string | null>(null)
   const [submittingItemId, setSubmittingItemId] = useState<string | null>(null)
+  const [approvalSavingSampleId, setApprovalSavingSampleId] = useState<string | null>(null)
   const [configuredEntityTypes, setConfiguredEntityTypes] = useState<{
     projectId: string
     labels: string[]
   } | null>(null)
   const activeProjectId = activeDataset?.project_id ?? null
+  const canAdminActiveDataset = activeDataset ? adminProjectIds.has(activeDataset.project_id) : false
 
   const loadProjectLabels = useCallback(async (projectId: string, forceRefresh = false) => {
     const labels = await loadCachedProjectLabels(projectId, forceRefresh)
@@ -346,6 +355,21 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
     void refreshCurrentPage()
   }, [refreshCurrentPage])
 
+
+  const handleToggleSampleAdminApproval = useCallback(
+    async (sampleId: string, approved: boolean) => {
+      if (!canAdminActiveDataset || approvalSavingSampleId !== null) return
+
+      setApprovalSavingSampleId(sampleId)
+      try {
+        await setSampleAdminApproval(sampleId, approved)
+      } finally {
+        setApprovalSavingSampleId((current) => (current === sampleId ? null : current))
+      }
+    },
+    [approvalSavingSampleId, canAdminActiveDataset, setSampleAdminApproval],
+  )
+
   const handleSelectViewMode = useCallback(
     (mode: (typeof REVIEW_VIEW_MODES)[number]['value']) => {
       setModalItemId(null)
@@ -505,7 +529,12 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
         canShowAdmin={canShowAdmin}
         onSignOut={onSignOut}
         stats={headerStats}
-        actions={<ExportButton dataset={activeDataset} />}
+        actions={
+          <ExportButton
+            dataset={activeDataset}
+            canExportPartitions={canAdminActiveDataset}
+          />
+        }
       />
 
       {/* ── Body ── */}
@@ -753,6 +782,11 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
               samplesById={samplesById}
               activeItemId={activeItem?.id ?? null}
               currentUserId={session.user.id}
+              canAdminApprove={canAdminActiveDataset}
+              approvalSavingSampleId={approvalSavingSampleId}
+              onToggleSampleApproval={(item, approved) => {
+                void handleToggleSampleAdminApproval(item.sample_row_id, approved)
+              }}
               onOpenItem={handleOpenItem}
             />
           )}
@@ -771,6 +805,11 @@ export function ReviewPage({ session, onSignOut, canShowAdmin }: ReviewPageProps
           currentUserId={session.user.id}
           labelOptions={labelOptions}
           readOnly={activeItemReadOnly}
+          canAdminApprove={canAdminActiveDataset}
+          approvalSaving={approvalSavingSampleId === activeSample?.id}
+          onToggleSampleApproval={(sample, approved) =>
+            handleToggleSampleAdminApproval(sample.id, approved)
+          }
           onPrev={handleModalPrev}
           onNext={handleModalNext}
           onClose={handleCloseModal}

@@ -150,6 +150,26 @@ export type Database = {
         }
         Returns: ReviewSample
       }
+      set_sample_admin_approval: {
+        Args: {
+          p_sample_id: string
+          p_approved: boolean
+        }
+        Returns: Json
+      }
+      export_reviewed_dataset_partition: {
+        Args: {
+          p_dataset_id: string
+          p_partition: string
+        }
+        Returns: Json
+      }
+      get_latest_admin_sample_export_batch: {
+        Args: {
+          p_dataset_id: string
+        }
+        Returns: Json
+      }
       create_project: {
         Args: {
           p_slug: string

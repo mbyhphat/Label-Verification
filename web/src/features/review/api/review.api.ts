@@ -12,6 +12,16 @@ import type {
 
 type JsonRecord = { [key: string]: Json | undefined }
 
+export type ReviewedDatasetExportPartition = 'approved' | 'remaining'
+
+export type ReviewedDatasetPartitionExport = {
+  partition: ReviewedDatasetExportPartition
+  batchId: string | null
+  exportedAt: string | null
+  sampleCount: number
+  samples: JsonRecord[]
+}
+
 export type ReviewAuditExport = {
   exported_at: string
   dataset: {
@@ -28,6 +38,7 @@ function isJsonRecord(value: unknown): value is JsonRecord {
 }
 
 const SAMPLE_EXPORT_PAGE_SIZE = 1000
+const SAMPLE_FETCH_CHUNK_SIZE = 250
 const SAMPLE_ID_SEARCH_CHUNK_SIZE = 75
 const SAMPLE_ID_SEARCH_LIMIT = 500
 
@@ -130,6 +141,11 @@ export type ReviewItemsPageResult = {
 export type LabeledReviewItemsPageRequest = ReviewItemsPageRequest
 export type LabeledReviewItemsPageResult = ReviewItemsPageResult
 export type FetchLabeledReviewItemsPageArgs = FetchReviewItemsPageArgs
+
+export type SetSampleAdminApprovalResult = {
+  sample: ReviewSample
+  items: ReviewItem[]
+}
 
 export function parseSampleIdSearch(
   input: string | null | undefined,
@@ -277,6 +293,27 @@ export async function fetchReviewItemsBySampleIds(
   }
 }
 
+
+export async function fetchReviewSamplesByIds(sampleIds: string[]): Promise<ReviewSample[]> {
+  const uniqueSampleIds = Array.from(new Set(sampleIds)).filter(Boolean)
+  if (uniqueSampleIds.length === 0) return []
+
+  const rows: ReviewSample[] = []
+
+  for (let from = 0; from < uniqueSampleIds.length; from += SAMPLE_FETCH_CHUNK_SIZE) {
+    const chunk = uniqueSampleIds.slice(from, from + SAMPLE_FETCH_CHUNK_SIZE)
+    const { data, error } = await supabase
+      .from('review_samples')
+      .select('*')
+      .in('id', chunk)
+
+    if (error) throw error
+    rows.push(...(data as ReviewSample[]))
+  }
+
+  return rows
+}
+
 export async function getReviewBundle(sampleId: string): Promise<ReviewBundle> {
   const [{ data: sample, error: sampleError }, { data: items, error: itemsError }] =
     await Promise.all([
@@ -378,6 +415,34 @@ export async function submitReviewDecision(
   }
 }
 
+function parseSampleAdminApprovalPayload(data: unknown): SetSampleAdminApprovalResult {
+  if (
+    !isJsonRecord(data) ||
+    !isJsonRecordWithId(data.sample) ||
+    !Array.isArray(data.items)
+  ) {
+    throw new Error('Invalid set_sample_admin_approval response.')
+  }
+
+  return {
+    sample: data.sample as unknown as ReviewSample,
+    items: (data.items as unknown[]).filter((row): row is ReviewItem => isJsonRecordWithId(row)),
+  }
+}
+
+export async function setSampleAdminApproval(args: {
+  sampleId: string
+  approved: boolean
+}): Promise<SetSampleAdminApprovalResult> {
+  const { data, error } = await supabase.rpc('set_sample_admin_approval', {
+    p_sample_id: args.sampleId,
+    p_approved: args.approved,
+  })
+
+  if (error) throw error
+  return parseSampleAdminApprovalPayload(data)
+}
+
 export async function updateReviewSampleMask(args: {
   item?: ReviewItem
   sample: ReviewSample
@@ -422,6 +487,56 @@ export async function exportReviewedDataset(dataset: Dataset): Promise<JsonRecor
     language: sample.language,
     privacy_mask: sample.current_privacy_mask,
   }))
+}
+
+function parseReviewedDatasetPartitionExport(
+  data: unknown,
+  fallbackPartition: ReviewedDatasetExportPartition,
+): ReviewedDatasetPartitionExport {
+  if (!isJsonRecord(data)) {
+    throw new Error('Invalid reviewed dataset partition export response.')
+  }
+
+  const rawSamples = data.samples
+  const samples = Array.isArray(rawSamples) ? rawSamples.filter(isJsonRecord) : []
+  const rawPartition = data.partition
+  const partition: ReviewedDatasetExportPartition =
+    rawPartition === 'approved' || rawPartition === 'remaining' ? rawPartition : fallbackPartition
+
+  return {
+    partition,
+    batchId: typeof data.batch_id === 'string' ? data.batch_id : null,
+    exportedAt: typeof data.exported_at === 'string' ? data.exported_at : null,
+    sampleCount:
+      typeof data.sample_count === 'number'
+        ? data.sample_count
+        : Number(data.sample_count) || samples.length,
+    samples,
+  }
+}
+
+export async function exportReviewedDatasetPartition(
+  dataset: Dataset,
+  partition: ReviewedDatasetExportPartition,
+): Promise<ReviewedDatasetPartitionExport> {
+  const { data, error } = await supabase.rpc('export_reviewed_dataset_partition', {
+    p_dataset_id: dataset.id,
+    p_partition: partition,
+  })
+
+  if (error) throw error
+  return parseReviewedDatasetPartitionExport(data, partition)
+}
+
+export async function getLatestApprovedExportBatch(
+  dataset: Dataset,
+): Promise<ReviewedDatasetPartitionExport> {
+  const { data, error } = await supabase.rpc('get_latest_admin_sample_export_batch', {
+    p_dataset_id: dataset.id,
+  })
+
+  if (error) throw error
+  return parseReviewedDatasetPartitionExport(data, 'approved')
 }
 
 export async function exportReviewAudit(dataset: Dataset): Promise<ReviewAuditExport> {

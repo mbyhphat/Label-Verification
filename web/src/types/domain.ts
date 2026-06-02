@@ -92,6 +92,11 @@ export type ReviewSample = {
   version: number
   locked_by: string | null
   locked_until: string | null
+  admin_approved_at: string | null
+  admin_approved_by: string | null
+  admin_approval_exported_at: string | null
+  admin_approval_exported_by: string | null
+  admin_approval_export_batch_id: string | null
   updated_by: string | null
   updated_at: string
   created_at: string

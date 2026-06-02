@@ -76,6 +76,7 @@ function App() {
               session={session}
               onSignOut={signOut}
               canShowAdmin={memberships.hasAdminAccess}
+              adminProjectIds={memberships.adminProjectIds}
             />
           }
         />

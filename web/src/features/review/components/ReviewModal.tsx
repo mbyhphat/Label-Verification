@@ -50,9 +50,16 @@ const VERDICT_STYLE = {
   },
 } as const
 
-function getDecisionDisplay(decision: ReviewDecision | null | undefined) {
+function getDecisionDisplay(item: ReviewItem | null | undefined) {
+  const decision = item?.decision
   if (!decision) return null
   if (decision === 'accept') return { label: 'Accepted', color: '#34d399', Icon: Check }
+  if (decision === 'deny' && item?.verdict === 'WRONG_LABEL') {
+    return { label: 'Keep current', color: '#f87171', Icon: XCircle }
+  }
+  if (decision === 'deny_keep' && item?.verdict === 'UNREALISTIC_VALUE') {
+    return { label: 'Keep as-is', color: '#f87171', Icon: XCircle }
+  }
   if (decision === 'deny_keep') return { label: 'Kept', color: '#f87171', Icon: XCircle }
   if (decision === 'deny_remove') return { label: 'Removed', color: '#f87171', Icon: XCircle }
   return { label: 'Denied', color: '#f87171', Icon: XCircle }
@@ -80,6 +87,9 @@ interface ReviewModalProps {
   currentUserId: string
   labelOptions: string[]
   readOnly?: boolean
+  canAdminApprove?: boolean
+  approvalSaving?: boolean
+  onToggleSampleApproval?: (sample: ReviewSample, approved: boolean) => Promise<void> | void
   onPrev: () => void
   onNext: () => void
   onClose: () => void
@@ -107,6 +117,9 @@ export function ReviewModal({
   currentUserId,
   labelOptions,
   readOnly = false,
+  canAdminApprove = false,
+  approvalSaving = false,
+  onToggleSampleApproval,
   onPrev,
   onNext,
   onClose,
@@ -129,6 +142,9 @@ export function ReviewModal({
   const hasLock = isOwnLock(sample, currentUserId)
   const isBusy = saving || acquiringLock
   const canAct = !readOnly && hasLock && !isBusy
+  const canShowAdminApproval =
+    canAdminApprove && sample != null && item != null && sample.id === item.sample_row_id
+  const isAdminApproved = sample?.admin_approved_at != null
 
   // Clear stale queued intent after navigation. The derived item-id guard above
   // prevents it from firing on the wrong item before this cleanup runs.
@@ -239,7 +255,7 @@ export function ReviewModal({
 
   const verdictStyle = item ? VERDICT_STYLE[item.verdict as keyof typeof VERDICT_STYLE] : null
   const VerdictIcon = verdictStyle?.Icon ?? null
-  const decisionDisplay = getDecisionDisplay(item?.decision)
+  const decisionDisplay = getDecisionDisplay(item)
   const DecisionDisplayIcon = decisionDisplay?.Icon ?? null
   // Only render source context when the loaded sample actually belongs to the active item,
   // preventing a brief flash of the previous sample's text during navigation.
@@ -279,15 +295,41 @@ export function ReviewModal({
               {item ? `Sample #${item.sample_key.split('#').at(-1)}` : 'Loading…'}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isBusy}
-            aria-label="Close"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#aeb7c8] transition-[background-color,border-color,color,opacity] hover:border-[#343a4f] hover:bg-[#252b38] hover:text-[#edf0f7] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-[#aeb7c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
-          >
-            <X aria-hidden="true" className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {canShowAdminApproval && sample ? (
+              <button
+                type="button"
+                aria-pressed={isAdminApproved}
+                disabled={approvalSaving || isBusy || !onToggleSampleApproval}
+                onClick={() => {
+                  if (!onToggleSampleApproval) return
+                  void onToggleSampleApproval(sample, !isAdminApproved)
+                }}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-[background-color,border-color,color,opacity] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
+                style={{
+                  background: isAdminApproved ? 'rgba(52,211,153,0.12)' : '#252b38',
+                  borderColor: isAdminApproved ? 'rgba(52,211,153,0.35)' : '#343b50',
+                  color: isAdminApproved ? '#34d399' : '#edf0f7',
+                }}
+              >
+                {approvalSaving ? (
+                  <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
+                {approvalSaving ? 'Saving' : isAdminApproved ? '100% OK' : 'Mark 100%'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isBusy}
+              aria-label="Close"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#aeb7c8] transition-[background-color,border-color,color,opacity] hover:border-[#343a4f] hover:bg-[#252b38] hover:text-[#edf0f7] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-[#aeb7c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
+            >
+              <X aria-hidden="true" className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="px-6 py-5">
@@ -671,7 +713,7 @@ export function ReviewModal({
                                 ) : (
                                   <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
                                 )}
-                                {item.decision === 'accept' ? 'Accepted' : 'Denied'}
+                                {decisionDisplay?.label ?? (item.decision === 'accept' ? 'Accepted' : 'Denied')}
                               </span>
                             )}
               
