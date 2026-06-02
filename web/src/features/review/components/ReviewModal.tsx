@@ -7,6 +7,7 @@ import {
   Edit3,
   FileText,
   LoaderCircle,
+  ShieldCheck,
   X,
   XCircle,
 } from 'lucide-react'
@@ -145,6 +146,10 @@ export function ReviewModal({
   const canShowAdminApproval =
     canAdminApprove && sample != null && item != null && sample.id === item.sample_row_id
   const isAdminApproved = sample?.admin_approved_at != null
+  const adminApprovedAtLabel = formatDateTime(sample?.admin_approved_at)
+  const adminExportedAtLabel = sample?.admin_approval_exported_at
+    ? formatDateTime(sample.admin_approval_exported_at)
+    : null
 
   // Clear stale queued intent after navigation. The derived item-id guard above
   // prevents it from firing on the wrong item before this cleanup runs.
@@ -376,6 +381,60 @@ export function ReviewModal({
           </div>
         ) : (
           <>
+            {isAdminApproved ? (
+              <div
+                className="mb-5 rounded-lg border px-5 py-4 shadow-[0_14px_40px_rgba(16,185,129,0.16)]"
+                style={{
+                  background:
+                    'linear-gradient(135deg, rgba(52,211,153,0.18), rgba(96,165,250,0.08))',
+                  borderColor: 'rgba(52,211,153,0.45)',
+                  color: '#d1fae5',
+                }}
+                role="status"
+                aria-live="polite"
+              >
+                <div className="flex items-start gap-3">
+                  <span
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border"
+                    style={{
+                      background: 'rgba(52,211,153,0.16)',
+                      borderColor: 'rgba(52,211,153,0.45)',
+                    }}
+                  >
+                    <ShieldCheck aria-hidden="true" className="h-6 w-6 text-[#34d399]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-bold text-[#d1fae5]">
+                        Admin approved 100%
+                      </p>
+                      <span
+                        className="inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider"
+                        style={{
+                          background: adminExportedAtLabel
+                            ? 'rgba(96,165,250,0.14)'
+                            : 'rgba(52,211,153,0.14)',
+                          borderColor: adminExportedAtLabel
+                            ? 'rgba(96,165,250,0.4)'
+                            : 'rgba(52,211,153,0.42)',
+                          color: adminExportedAtLabel ? '#7dd3fc' : '#34d399',
+                        }}
+                      >
+                        {adminExportedAtLabel ? 'Exported' : 'Ready for export'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm font-medium text-[#edf0f7]">
+                      This sample is final. Review actions are disabled until it is unmarked.
+                    </p>
+                    <p className="mt-2 text-xs tabular-nums text-[#aeb7c8]">
+                      Approved {adminApprovedAtLabel}
+                      {adminExportedAtLabel ? ' | Exported ' + adminExportedAtLabel : ''}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             {/* ── Detail grid ── */}
             <div className="mb-6 grid grid-cols-[132px_minmax(0,1fr)] gap-x-5 gap-y-3 rounded-lg border border-[#343b50] bg-[#111722] p-4 text-[15px]">
               <span className="pt-0.5 font-medium" style={{ color: '#aeb7c8' }}>

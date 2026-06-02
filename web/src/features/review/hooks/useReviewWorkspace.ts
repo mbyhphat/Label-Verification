@@ -759,9 +759,14 @@ export function useReviewWorkspace(
     ) => {
       setNotice('')
 
-      const readOnly = options.readOnly === true
       const isSameSample = activeSample?.id === item.sample_row_id
       const hasMatchingPrefetch = prefetchedBundle?.sample.id === item.sample_row_id
+      const prefetchedSample = hasMatchingPrefetch ? prefetchedBundle?.sample : null
+      const cachedSample = samplesById.get(item.sample_row_id)
+      const readOnly =
+        options.readOnly === true ||
+        cachedSample?.admin_approved_at != null ||
+        prefetchedSample?.admin_approved_at != null
       const listItem = allItems.find((current) => current.id === item.id) ?? item
 
       if (prefetchedBundle && !hasMatchingPrefetch) {
@@ -772,7 +777,6 @@ export function useReviewWorkspace(
         setActiveItemReadOnly(true)
         setActiveItem(listItem)
 
-        const cachedSample = samplesById.get(item.sample_row_id)
         setActiveSample(isSameSample ? (activeSample ?? null) : (cachedSample ?? null))
 
         if (!hasMatchingPrefetch) {
@@ -810,7 +814,6 @@ export function useReviewWorkspace(
 
       setActiveItem(listItem)
 
-      const cachedSample = samplesById.get(item.sample_row_id)
       setActiveSample(isSameSample ? (activeSample ?? null) : (cachedSample ?? null))
 
       if (!hasMatchingPrefetch) {
@@ -824,6 +827,15 @@ export function useReviewWorkspace(
         const bundle = hasMatchingPrefetch
           ? prefetchedBundle
           : await openSample(item.sample_row_id, 120)
+        const bundleItem = bundle.items.find((current) => current.id === item.id) ?? listItem
+        if (bundle.sample.admin_approved_at != null) {
+          setActiveItemReadOnly(true)
+          setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
+          setActiveSample(bundle.sample)
+          setActiveItem(bundleItem)
+          void releaseSampleLock(bundle.sample.id).catch(() => {})
+          return
+        }
         setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
         setActiveSample(bundle.sample)
       } catch (err) {

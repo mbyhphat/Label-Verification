@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { AlertTriangle, Check, LoaderCircle, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, LoaderCircle, ShieldCheck, XCircle } from 'lucide-react'
 import type { ReviewItem, ReviewSample } from '@/types/domain'
 
 export type ReviewTableMode = 'review' | 'labeled'
@@ -76,6 +76,37 @@ function getDecisionLabel(
   if (decision === 'deny_keep') return { label: 'Kept', color: '#f87171', Icon: XCircle }
   if (decision === 'deny_remove') return { label: 'Removed', color: '#f87171', Icon: XCircle }
   return { label: 'Denied', color: '#f87171', Icon: XCircle }
+}
+
+
+function AdminApprovalBadge({ exported }: { exported: boolean }) {
+  return (
+    <span
+      title={exported ? 'Admin approved and exported' : 'Admin approved 100%'}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        maxWidth: '100%',
+        padding: '2px 7px',
+        borderRadius: '999px',
+        border: '1px solid ' + (exported ? 'rgba(96,165,250,0.42)' : 'rgba(52,211,153,0.42)'),
+        background: exported ? 'rgba(96,165,250,0.12)' : 'rgba(52,211,153,0.12)',
+        color: exported ? '#7dd3fc' : '#34d399',
+        fontFamily: 'inherit',
+        fontSize: '11px',
+        fontWeight: 800,
+        lineHeight: 1.2,
+        letterSpacing: 0,
+        textTransform: 'uppercase',
+      }}
+    >
+      <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0" />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {exported ? 'Exported' : '100% OK'}
+      </span>
+    </span>
+  )
 }
 
 function formatLabeledAt(decidedAt: string | null, updatedAt: string): string {
@@ -217,16 +248,21 @@ export function ReviewTable({
             const BadgeIcon = badge?.Icon
             const DecisionIcon = decisionLabel?.Icon
             const isAdminApproved = sample?.admin_approved_at != null
+            const isAdminApprovalExported = sample?.admin_approval_exported_at != null
             const isApprovalSaving = approvalSavingSampleId === item.sample_row_id
             const approvalDisabled = !sample || approvalSavingSampleId !== null || !onToggleSampleApproval
 
             const rowBg = isActive
               ? 'rgba(96,165,250,0.08)'
-              : item.decision === 'accept'
-                ? 'rgba(52,211,153,0.04)'
-                : item.decision
-                  ? 'rgba(248,113,113,0.04)'
-                  : 'transparent'
+              : isAdminApproved
+                ? isAdminApprovalExported
+                  ? 'rgba(96,165,250,0.07)'
+                  : 'rgba(52,211,153,0.075)'
+                : item.decision === 'accept'
+                  ? 'rgba(52,211,153,0.04)'
+                  : item.decision
+                    ? 'rgba(248,113,113,0.04)'
+                    : 'transparent'
 
             return (
               <div
@@ -262,10 +298,19 @@ export function ReviewTable({
                   background: rowBg,
                   transition: 'background 0.1s',
                   boxSizing: 'border-box',
-                  boxShadow: isActive ? 'inset 3px 0 0 #60a5fa' : undefined,
+                  boxShadow: isActive
+                    ? 'inset 3px 0 0 #60a5fa'
+                    : isAdminApproved
+                      ? 'inset 3px 0 0 ' + (isAdminApprovalExported ? '#7dd3fc' : '#34d399')
+                      : undefined,
                 }}
                 onMouseEnter={(e) => {
-                  if (!isActive) (e.currentTarget as HTMLElement).style.background = '#191e2a'
+                  if (isActive) return
+                  ;(e.currentTarget as HTMLElement).style.background = isAdminApproved
+                    ? isAdminApprovalExported
+                      ? 'rgba(96,165,250,0.11)'
+                      : 'rgba(52,211,153,0.12)'
+                    : '#191e2a'
                 }}
                 onMouseLeave={(e) => {
                   ;(e.currentTarget as HTMLElement).style.background = rowBg
@@ -277,7 +322,13 @@ export function ReviewTable({
                       type="button"
                       aria-pressed={isAdminApproved}
                       aria-label={`${isAdminApproved ? 'Unmark' : 'Mark'} ${item.sample_key} as 100% OK`}
-                      title={isAdminApproved ? 'Admin approved' : 'Mark 100% OK'}
+                      title={
+                        isAdminApproved
+                          ? isAdminApprovalExported
+                            ? 'Admin approved and exported'
+                            : 'Admin approved'
+                          : 'Mark 100% OK'
+                      }
                       disabled={approvalDisabled}
                       onMouseDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
@@ -327,12 +378,20 @@ export function ReviewTable({
                   <div
                     style={{
                       ...CELL_STYLE,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
                       fontFamily: 'monospace',
                       fontSize: '13px',
                       color: '#aeb7c8',
                     }}
                   >
-                    {item.sample_key.split('#').at(-1)}
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.sample_key.split('#').at(-1)}
+                    </span>
+                    {!canAdminApprove && isAdminApproved ? (
+                      <AdminApprovalBadge exported={isAdminApprovalExported} />
+                    ) : null}
                   </div>
                 )}
 
@@ -418,12 +477,20 @@ export function ReviewTable({
                   <div
                     style={{
                       ...CELL_STYLE,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
                       fontFamily: 'monospace',
                       fontSize: '13px',
                       color: '#aeb7c8',
                     }}
                   >
-                    {item.sample_key.split('#').at(-1)}
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.sample_key.split('#').at(-1)}
+                    </span>
+                    {!canAdminApprove && isAdminApproved ? (
+                      <AdminApprovalBadge exported={isAdminApprovalExported} />
+                    ) : null}
                   </div>
                 ) : (
                   <div style={{ padding: '11px 12px' }}>

@@ -279,15 +279,19 @@ export function ReviewPage({
       forceAcquireLock = false,
     ) => {
       setModalItemId(item.id)
+      const cachedSample = samplesById.get(item.sample_row_id)
+      const sampleAlreadyApproved =
+        cachedSample?.admin_approved_at != null || prefetchedBundle?.sample.admin_approved_at != null
+
       await Promise.all([
         openItem(item, prefetchedBundle, {
           forceAcquireLock,
-          readOnly: viewMode === 'labeled',
+          readOnly: viewMode === 'labeled' || sampleAlreadyApproved,
         }),
         activeProjectId ? loadProjectLabels(activeProjectId) : Promise.resolve(),
       ])
     },
-    [activeProjectId, loadProjectLabels, openItem, viewMode],
+    [activeProjectId, loadProjectLabels, openItem, samplesById, viewMode],
   )
 
   const handleOpenItem = useCallback(
@@ -385,7 +389,11 @@ export function ReviewPage({
       decision: ReviewDecision,
       reviewerNote: string,
     ) => {
-      if (decisionInFlightItemIdRef.current !== null || viewMode === 'labeled') {
+      if (
+        decisionInFlightItemIdRef.current !== null ||
+        viewMode === 'labeled' ||
+        sample.admin_approved_at != null
+      ) {
         return
       }
 
@@ -488,6 +496,8 @@ export function ReviewPage({
     },
     [saveSampleMask],
   )
+
+  const modalReadOnly = activeItemReadOnly || activeSample?.admin_approved_at != null
 
   const headerStats =
     !loadingItems && items.length > 0 && pageInfo.filteredTotal !== null ? (
@@ -804,7 +814,7 @@ export function ReviewPage({
           acquiringLock={acquiringLock}
           currentUserId={session.user.id}
           labelOptions={labelOptions}
-          readOnly={activeItemReadOnly}
+          readOnly={modalReadOnly}
           canAdminApprove={canAdminActiveDataset}
           approvalSaving={approvalSavingSampleId === activeSample?.id}
           onToggleSampleApproval={(sample, approved) =>
