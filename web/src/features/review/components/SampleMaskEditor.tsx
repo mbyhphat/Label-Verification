@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { MousePointer2, Pencil, Save, Scissors, Tag, Trash2, X } from 'lucide-react'
+import { FileJson2, MousePointer2, Pencil, Save, Scissors, Tag, Trash2, X } from 'lucide-react'
 import type { PrivacyMaskEntry, ReviewSample } from '@/types/domain'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +60,10 @@ type SampleMaskEditorProps = {
     privacyMask: PrivacyMaskEntry[],
   ) => Promise<void>
 }
+
+type ImportLabelsResult =
+  | { ok: true; mask: PrivacyMaskEntry[] }
+  | { ok: false; message: string }
 
 // ─── Label Color Palette ─────────────────────────────────────────────────────
 
@@ -161,6 +165,22 @@ function sortLabelOptions(labels: string[]): string[] {
   )
 }
 
+function mergeLabelOptions(...labelGroups: string[][]): string[] {
+  const seen = new Set<string>()
+  const labels: string[] = []
+
+  for (const group of labelGroups) {
+    for (const rawLabel of group) {
+      const label = rawLabel.trim()
+      if (!label || seen.has(label)) continue
+      seen.add(label)
+      labels.push(label)
+    }
+  }
+
+  return sortLabelOptions(labels)
+}
+
 function getLabelColors(label: string | undefined): LabelColors {
   if (!label) return LABEL_PALETTE[0]
   let hash = 0
@@ -226,6 +246,82 @@ function normalizeEntry(sourceText: string, entry: PrivacyMaskEntry): PrivacyMas
 
 function normalizeMask(sourceText: string, mask: PrivacyMaskEntry[]): PrivacyMaskEntry[] {
   return mask.map((entry) => normalizeEntry(sourceText, entry))
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function importedMaskHasOverlap(mask: PrivacyMaskEntry[]): boolean {
+  const sorted = [...mask].sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
+
+  return sorted.some((entry, index) => {
+    if (index === 0) return false
+    const previous = sorted[index - 1]
+    if (previous.start == null || previous.end == null || entry.start == null || entry.end == null) {
+      return false
+    }
+
+    return rangesOverlap(
+      { start: previous.start, end: previous.end },
+      { start: entry.start, end: entry.end },
+    )
+  })
+}
+
+function buildMaskFromImportedJson(sourceText: string, rawJson: string): ImportLabelsResult {
+  let payload: unknown
+
+  try {
+    payload = JSON.parse(rawJson)
+  } catch {
+    return { ok: false, message: 'Invalid JSON. Paste a valid JSON object.' }
+  }
+
+  if (!isObjectRecord(payload)) {
+    return { ok: false, message: 'JSON payload must be an object.' }
+  }
+
+  if (!Array.isArray(payload.entities)) {
+    return { ok: false, message: 'JSON payload must include an entities array.' }
+  }
+
+  const mask: PrivacyMaskEntry[] = []
+
+  for (const [index, rawEntity] of payload.entities.entries()) {
+    if (!isObjectRecord(rawEntity)) {
+      return { ok: false, message: `Entity ${index + 1} must be an object.` }
+    }
+
+    const label = typeof rawEntity.label === 'string' ? rawEntity.label.trim() : ''
+    if (!label) {
+      return { ok: false, message: `Entity ${index + 1} is missing a label.` }
+    }
+
+    if (!isValidRange(sourceText, rawEntity.start, rawEntity.end)) {
+      return {
+        ok: false,
+        message: `Entity ${index + 1} has an invalid start/end range for the current text.`,
+      }
+    }
+
+    const start = rawEntity.start as number
+    const end = rawEntity.end as number
+
+    mask.push({
+      label,
+      start,
+      end,
+      value: sourceText.slice(start, end),
+    })
+  }
+
+  const sortedMask = mask.sort((a, b) => (a.start ?? 1e9) - (b.start ?? 1e9))
+  if (importedMaskHasOverlap(sortedMask)) {
+    return { ok: false, message: 'Imported entities contain overlapping spans.' }
+  }
+
+  return { ok: true, mask: sortedMask }
 }
 
 function findTextEdit(previousText: string, nextText: string): TextEdit | null {
@@ -364,11 +460,26 @@ export function SampleMaskEditor({
     normalizeMask(sample.current_source_text, sample.current_privacy_mask),
   )
   const [isEditingText, setIsEditingText] = useState(false)
+  const [isImportingLabels, setIsImportingLabels] = useState(false)
+  const [importJsonText, setImportJsonText] = useState('')
+  const [importJsonError, setImportJsonError] = useState('')
+  const [importJsonSummary, setImportJsonSummary] = useState('')
+  const [importJsonApplied, setImportJsonApplied] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [selectionRange, setSelectionRange] = useState<TextRange | null>(null)
   const [selectedLabel, setSelectedLabel] = useState(() => sortLabelOptions(labelOptions)[0] ?? '')
 
-  const sortedLabelOptions = useMemo(() => sortLabelOptions(labelOptions), [labelOptions])
+  const importedLabelOptions = useMemo(
+    () =>
+      draftMask
+        .map((entry) => entry.label)
+        .filter((label): label is string => typeof label === 'string'),
+    [draftMask],
+  )
+  const sortedLabelOptions = useMemo(
+    () => mergeLabelOptions(labelOptions, importedLabelOptions),
+    [importedLabelOptions, labelOptions],
+  )
   const effectiveSelectedLabel = selectedLabel || sortedLabelOptions[0] || ''
   const segments = useMemo(() => buildSegments(sourceText, draftMask), [draftMask, sourceText])
   const selectedEntry = selectedIndex == null ? null : (draftMask[selectedIndex] ?? null)
@@ -491,6 +602,33 @@ export function SampleMaskEditor({
   function toggleTextEditor() {
     setIsEditingText((prev) => !prev)
     clearActiveSelection()
+  }
+
+  function toggleImportLabels() {
+    setIsImportingLabels((prev) => !prev)
+    setImportJsonError('')
+    setImportJsonSummary('')
+    clearActiveSelection()
+  }
+
+  function applyImportedLabels() {
+    const result = buildMaskFromImportedJson(sourceText, importJsonText)
+
+    if (!result.ok) {
+      setImportJsonError(result.message)
+      setImportJsonSummary('')
+      return
+    }
+
+    setDraftMask(result.mask)
+    setSelectedIndex(null)
+    setSelectionRange(null)
+    setImportJsonError('')
+    setImportJsonSummary(
+      `Applied JSON labels. Replaced all spans with ${result.mask.length} imported span${result.mask.length === 1 ? '' : 's'}. Click Save Changes to persist.`,
+    )
+    setImportJsonApplied(true)
+    window.getSelection()?.removeAllRanges()
   }
 
   function updateEntry(index: number, nextEntry: PrivacyMaskEntry) {
@@ -617,17 +755,73 @@ export function SampleMaskEditor({
             <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
               Source text
             </span>
-            <Button
-              type="button"
-              size="xs"
-              variant={isEditingText ? 'secondary' : 'outline'}
-              disabled={!canEdit}
-              onClick={toggleTextEditor}
-            >
-              <Pencil className="h-3 w-3" aria-hidden="true" />
-              {isEditingText ? 'Preview' : 'Edit Text'}
-            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                size="xs"
+                variant={isImportingLabels ? 'secondary' : 'outline'}
+                disabled={!canEdit}
+                aria-expanded={isImportingLabels}
+                onClick={toggleImportLabels}
+              >
+                <FileJson2 className="h-3 w-3" aria-hidden="true" />
+                Import JSON
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={isEditingText ? 'secondary' : 'outline'}
+                disabled={!canEdit}
+                onClick={toggleTextEditor}
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" />
+                {isEditingText ? 'Preview' : 'Edit Text'}
+              </Button>
+            </div>
           </div>
+
+          {isImportingLabels && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+              <Textarea
+                aria-label="Paste JSON labels"
+                value={importJsonText}
+                disabled={!canEdit}
+                spellCheck={false}
+                placeholder='Paste JSON with an "entities" array'
+                className="max-h-72 min-h-40 resize-y border-border/70 bg-background/80 font-mono text-xs leading-5 text-foreground"
+                onChange={(event) => {
+                  setImportJsonText(event.currentTarget.value)
+                  setImportJsonError('')
+                  setImportJsonSummary('')
+                  setImportJsonApplied(false)
+                }}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Applies labels to the current source text and replaces all existing spans.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canEdit || importJsonText.trim().length === 0 || importJsonApplied}
+                  onClick={applyImportedLabels}
+                >
+                  <FileJson2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {importJsonApplied ? 'Applied' : 'Apply JSON Labels'}
+                </Button>
+              </div>
+              {importJsonError && (
+                <p className="text-xs text-destructive" aria-live="polite">
+                  {importJsonError}
+                </p>
+              )}
+              {importJsonSummary && (
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  {importJsonSummary}
+                </p>
+              )}
+            </div>
+          )}
 
           {isEditingText ? (
             <Textarea
@@ -1039,6 +1233,10 @@ export function SampleMaskEditor({
             setDraftSourceText(sample.current_source_text)
             setDraftMask(normalizeMask(sample.current_source_text, sample.current_privacy_mask))
             setIsEditingText(false)
+            setIsImportingLabels(false)
+            setImportJsonError('')
+            setImportJsonSummary('')
+            setImportJsonApplied(false)
             setSelectedIndex(null)
             setSelectionRange(null)
           }}

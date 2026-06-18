@@ -493,8 +493,24 @@ function parseReviewedDatasetPartitionExport(
   data: unknown,
   fallbackPartition: ReviewedDatasetExportPartition,
 ): ReviewedDatasetPartitionExport {
+  if (data == null) {
+    return {
+      partition: fallbackPartition,
+      batchId: null,
+      exportedAt: null,
+      sampleCount: 0,
+      samples: [],
+    }
+  }
+
+  if (Array.isArray(data)) {
+    throw new Error(
+      'Database export RPC returned a legacy array response. Re-run database/026_sample_admin_approval.sql so partition exports include checkpoint metadata.',
+    )
+  }
+
   if (!isJsonRecord(data)) {
-    throw new Error('Invalid reviewed dataset partition export response.')
+    throw new Error('Invalid reviewed dataset partition export response from database RPC.')
   }
 
   const rawSamples = data.samples
