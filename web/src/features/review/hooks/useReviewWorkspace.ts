@@ -14,6 +14,7 @@ import {
   acquireSampleLock,
   countLabeledReviewItemsFiltered,
   countReviewItemsFiltered,
+  deleteReviewSample as deleteReviewSampleRpc,
   fetchLabeledReviewItemsPage,
   fetchReviewItemsBySampleIds,
   fetchReviewItemsPage,
@@ -141,6 +142,7 @@ export type ReviewWorkspaceState = {
     privacyMask: PrivacyMaskEntry[],
   ) => Promise<void>
   setSampleAdminApproval: (sampleId: string, approved: boolean) => Promise<boolean>
+  deleteSample: (sampleId: string) => Promise<boolean>
   releaseLock: (sampleId: string) => Promise<void>
 }
 
@@ -983,6 +985,45 @@ export function useReviewWorkspace(
     [activeEntityType, refreshCounts, sampleIdSearchFilter],
   )
 
+  const deleteSample = useCallback(
+    async (sampleId: string) => {
+      setSaving(true)
+      setNotice('')
+      try {
+        const result = await deleteReviewSampleRpc(sampleId)
+        const deletedItemIds = new Set(result.deletedItemIds)
+        const nextItems = allItemsRef.current.filter((current) => !deletedItemIds.has(current.id))
+        allItemsRef.current = nextItems
+        setAllItems(nextItems)
+        setSamplesById((prev) => {
+          if (!prev.has(result.sampleId)) return prev
+          const next = new Map(prev)
+          next.delete(result.sampleId)
+          return next
+        })
+        setActiveItem((prev) => (prev && deletedItemIds.has(prev.id) ? null : prev))
+        setActiveSample((prev) => (prev?.id === result.sampleId ? null : prev))
+        if (sampleIdSearchFilter) {
+          const nextCounts = createCountsFromItems(nextItems)
+          setReviewCounts(nextCounts)
+          setAvailableEntityTypes(includeActiveEntityType(nextCounts.entity_types, activeEntityType))
+          setPageInfo((prev) => ({ ...prev, filteredTotal: nextCounts.filtered_total }))
+          setCountsStatus('ready')
+        } else {
+          void refreshCounts()
+        }
+        setNotice('Sample deleted.')
+        return true
+      } catch (err) {
+        setNotice(formatSupabaseError(err))
+        return false
+      } finally {
+        setSaving(false)
+      }
+    },
+    [activeEntityType, refreshCounts, sampleIdSearchFilter],
+  )
+
   return {
     datasets,
     activeDataset,
@@ -1015,6 +1056,7 @@ export function useReviewWorkspace(
     submitDecision,
     saveSampleMask,
     setSampleAdminApproval,
+    deleteSample,
     releaseLock: releaseSampleLock,
   }
 }

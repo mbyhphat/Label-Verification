@@ -152,6 +152,7 @@ export function ReviewPage({
     submitDecision,
     saveSampleMask,
     setSampleAdminApproval,
+    deleteSample,
     releaseLock,
   } = useReviewWorkspace(session, {
     verdict: activeVerdictFilter,
@@ -164,6 +165,7 @@ export function ReviewPage({
   const decisionInFlightItemIdRef = useRef<string | null>(null)
   const [submittingItemId, setSubmittingItemId] = useState<string | null>(null)
   const [approvalSavingSampleId, setApprovalSavingSampleId] = useState<string | null>(null)
+  const [deletingSampleId, setDeletingSampleId] = useState<string | null>(null)
   const [configuredEntityTypes, setConfiguredEntityTypes] = useState<{
     projectId: string
     labels: string[]
@@ -372,6 +374,21 @@ export function ReviewPage({
       }
     },
     [approvalSavingSampleId, canAdminActiveDataset, setSampleAdminApproval],
+  )
+
+  const handleDeleteSample = useCallback(
+    async (sample: ReviewSample) => {
+      if (!canAdminActiveDataset || deletingSampleId !== null) return
+
+      setDeletingSampleId(sample.id)
+      try {
+        const deleted = await deleteSample(sample.id)
+        if (deleted) setModalItemId(null)
+      } finally {
+        setDeletingSampleId((current) => (current === sample.id ? null : current))
+      }
+    },
+    [canAdminActiveDataset, deleteSample, deletingSampleId],
   )
 
   const handleSelectViewMode = useCallback(
@@ -820,6 +837,9 @@ export function ReviewPage({
           onToggleSampleApproval={(sample, approved) =>
             handleToggleSampleAdminApproval(sample.id, approved)
           }
+          canDeleteSample={canAdminActiveDataset}
+          deletingSample={deletingSampleId === activeSample?.id}
+          onDeleteSample={handleDeleteSample}
           onPrev={handleModalPrev}
           onNext={handleModalNext}
           onClose={handleCloseModal}

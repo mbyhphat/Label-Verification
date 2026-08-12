@@ -8,6 +8,7 @@ import {
   FileText,
   LoaderCircle,
   ShieldCheck,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react'
@@ -91,6 +92,9 @@ interface ReviewModalProps {
   canAdminApprove?: boolean
   approvalSaving?: boolean
   onToggleSampleApproval?: (sample: ReviewSample, approved: boolean) => Promise<void> | void
+  canDeleteSample?: boolean
+  deletingSample?: boolean
+  onDeleteSample?: (sample: ReviewSample) => Promise<void> | void
   onPrev: () => void
   onNext: () => void
   onClose: () => void
@@ -121,6 +125,9 @@ export function ReviewModal({
   canAdminApprove = false,
   approvalSaving = false,
   onToggleSampleApproval,
+  canDeleteSample = false,
+  deletingSample = false,
+  onDeleteSample,
   onPrev,
   onNext,
   onClose,
@@ -130,6 +137,7 @@ export function ReviewModal({
   const [reviewerNote, setReviewerNote] = useState('')
   const [showSubDialog, setShowSubDialog] = useState(false)
   const [showMaskEditor, setShowMaskEditor] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [pendingDecision, setPendingDecision] = useState<{
     decision: ReviewDecision
     note: string
@@ -141,10 +149,12 @@ export function ReviewModal({
   const pendingDecisionForItem =
     pendingDecision && pendingDecision.itemId === currentItemId ? pendingDecision : null
   const hasLock = isOwnLock(sample, currentUserId)
-  const isBusy = saving || acquiringLock
+  const isBusy = saving || acquiringLock || deletingSample
   const canAct = !readOnly && hasLock && !isBusy
   const canShowAdminApproval =
     canAdminApprove && sample != null && item != null && sample.id === item.sample_row_id
+  const canShowDeleteSample =
+    canDeleteSample && sample != null && item != null && sample.id === item.sample_row_id
   const isAdminApproved = sample?.admin_approved_at != null
   const adminApprovedAtLabel = formatDateTime(sample?.admin_approved_at)
   const adminExportedAtLabel = sample?.admin_approval_exported_at
@@ -171,6 +181,7 @@ export function ReviewModal({
       setReviewerNote('')
       setShowSubDialog(false)
       setShowMaskEditor(false)
+      setShowDeleteConfirm(false)
     })
 
     return () => window.cancelAnimationFrame(frame)
@@ -325,6 +336,27 @@ export function ReviewModal({
                 {approvalSaving ? 'Saving' : isAdminApproved ? '100% OK' : 'Mark 100%'}
               </button>
             ) : null}
+            {canShowDeleteSample ? (
+              <button
+                type="button"
+                aria-pressed={showDeleteConfirm}
+                disabled={deletingSample || isBusy || !onDeleteSample}
+                onClick={() => setShowDeleteConfirm((value) => !value)}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-[background-color,border-color,color,opacity] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
+                style={{
+                  background: showDeleteConfirm ? 'rgba(248,113,113,0.18)' : '#252b38',
+                  borderColor: showDeleteConfirm ? '#f87171' : '#343b50',
+                  color: showDeleteConfirm ? '#f87171' : '#edf0f7',
+                }}
+              >
+                {deletingSample ? (
+                  <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
+                {deletingSample ? 'Deleting' : 'Delete sample'}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onClose}
@@ -381,6 +413,49 @@ export function ReviewModal({
           </div>
         ) : (
           <>
+            {showDeleteConfirm ? (
+              <div
+                className="mb-5 rounded-lg border px-5 py-4"
+                style={{ background: 'rgba(248,113,113,0.1)', borderColor: 'rgba(248,113,113,0.4)' }}
+                role="alertdialog"
+                aria-labelledby="delete-sample-confirm-title"
+              >
+                <p id="delete-sample-confirm-title" className="text-sm font-semibold text-[#f87171]">
+                  Delete this sample permanently?
+                </p>
+                <p className="mt-1 text-sm text-[#edf0f7]">
+                  This removes the sample text and every review finding attached to it from the
+                  database. This cannot be undone.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingSample}
+                    onClick={() => setShowDeleteConfirm(false)}
+                    className="rounded-lg border border-[#343b50] bg-[#252b38] px-3.5 py-2 text-sm font-medium text-[#edf0f7] transition-[background-color,border-color,color] hover:border-[#60a5fa] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingSample || !onDeleteSample}
+                    onClick={() => {
+                      if (!sample || !onDeleteSample) return
+                      void onDeleteSample(sample)
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#f87171] bg-[#f87171] px-3.5 py-2 text-sm font-semibold text-[#171c27] transition-opacity disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
+                  >
+                    {deletingSample ? (
+                      <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    )}
+                    Delete permanently
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {isAdminApproved ? (
               <div
                 className="mb-5 rounded-lg border px-5 py-4 shadow-[0_14px_40px_rgba(16,185,129,0.16)]"

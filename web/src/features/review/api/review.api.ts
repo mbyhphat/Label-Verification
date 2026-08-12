@@ -443,6 +443,37 @@ export async function setSampleAdminApproval(args: {
   return parseSampleAdminApprovalPayload(data)
 }
 
+export type DeleteReviewSampleResult = {
+  sampleId: string
+  datasetId: string
+  deletedItemIds: string[]
+}
+
+function parseDeleteReviewSamplePayload(data: unknown): DeleteReviewSampleResult {
+  if (!isJsonRecord(data) || typeof data.sample_id !== 'string' || typeof data.dataset_id !== 'string') {
+    throw new Error('Invalid delete_review_sample response.')
+  }
+  const rawIds = data.deleted_item_ids
+  const deletedItemIds = Array.isArray(rawIds)
+    ? rawIds.filter((id): id is string => typeof id === 'string')
+    : []
+
+  return {
+    sampleId: data.sample_id,
+    datasetId: data.dataset_id,
+    deletedItemIds,
+  }
+}
+
+export async function deleteReviewSample(sampleId: string): Promise<DeleteReviewSampleResult> {
+  const { data, error } = await supabase.rpc('delete_review_sample', {
+    p_sample_id: sampleId,
+  })
+
+  if (error) throw error
+  return parseDeleteReviewSamplePayload(data)
+}
+
 export async function updateReviewSampleMask(args: {
   item?: ReviewItem
   sample: ReviewSample

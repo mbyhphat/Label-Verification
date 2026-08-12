@@ -157,6 +157,12 @@ export type Database = {
         }
         Returns: Json
       }
+      delete_review_sample: {
+        Args: {
+          p_sample_id: string
+        }
+        Returns: Json
+      }
       export_reviewed_dataset_partition: {
         Args: {
           p_dataset_id: string
