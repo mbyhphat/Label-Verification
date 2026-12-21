@@ -275,6 +275,8 @@ export async function fetchReviewItemsBySampleIds(
     if (args.entityType) query = query.eq('entity_type', args.entityType)
     if (args.labeledOnly) {
       query = query.eq('status', 'completed').not('decision', 'is', null)
+    } else {
+      query = query.eq('status', 'pending').is('decision', null)
     }
 
     const { data, error } = await query
@@ -331,11 +333,8 @@ export async function getReviewBundle(sampleId: string): Promise<ReviewBundle> {
   return { sample, items }
 }
 
-export async function acquireSampleLock(
-  sample: ReviewSample,
-  ttlSeconds = 120,
-): Promise<ReviewSample> {
-  const { data, error } = await supabase.rpc('acquire_sample_lock', {
+export async function renewSampleLock(sample: ReviewSample, ttlSeconds: number): Promise<string> {
+  const { data, error } = await supabase.rpc('renew_sample_lock', {
     p_sample_id: sample.id,
     p_expected_version: sample.version,
     p_ttl_seconds: ttlSeconds,
@@ -345,11 +344,6 @@ export async function acquireSampleLock(
   return data
 }
 
-/**
- * Single-round-trip alternative to getReviewBundle + acquireSampleLock.
- * Atomically acquires the lock and returns the sample row + all its review items.
- * Does NOT require a prior version number from the client.
- */
 export async function openSample(sampleId: string, ttlSeconds = 120): Promise<ReviewBundle> {
   const { data, error } = await supabase.rpc('open_sample', {
     p_sample_id: sampleId,

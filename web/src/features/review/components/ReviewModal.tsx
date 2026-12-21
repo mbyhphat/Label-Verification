@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -84,6 +84,7 @@ interface ReviewModalProps {
   sample: ReviewSample | null
   currentIndex: number
   totalCount: number
+  hasMore: boolean
   saving: boolean
   acquiringLock: boolean
   currentUserId: string
@@ -120,6 +121,7 @@ export function ReviewModal({
   sample,
   currentIndex,
   totalCount,
+  hasMore,
   saving,
   acquiringLock,
   currentUserId,
@@ -143,6 +145,7 @@ export function ReviewModal({
   const [reviewerNote, setReviewerNote] = useState('')
   const [showSubDialog, setShowSubDialog] = useState(false)
   const [showMaskEditor, setShowMaskEditor] = useState(false)
+  const [editorDirty, setEditorDirty] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [pendingDecision, setPendingDecision] = useState<{
     decision: ReviewDecision
@@ -155,9 +158,11 @@ export function ReviewModal({
   const pendingDecisionForItem =
     pendingDecision && pendingDecision.itemId === currentItemId ? pendingDecision : null
   const hasLock = isOwnLock(sample, currentUserId)
-  const isBusy = saving || acquiringLock || deletingSample
+  const isBusy = saving || acquiringLock || deletingSample || approvalSaving
+  const hasDraft = editorDirty || reviewerNote.trim().length > 0
+  const decisionsBlocked = editorDirty || showDeleteConfirm || item?.status !== 'pending' || item.decision != null
   const needsConfig = item?.verdict === 'WRONG_LABEL' && labelStatus !== 'ready'
-  const canAct = !readOnly && hasLock && !isBusy && sample?.id === item?.sample_row_id
+  const canAct = !readOnly && !decisionsBlocked && hasLock && !isBusy && sample?.id === item?.sample_row_id
   const canShowAdminApproval =
     canAdminApprove && sample != null && item != null && sample.id === item.sample_row_id
   const canShowDeleteSample =
@@ -168,50 +173,47 @@ export function ReviewModal({
     ? formatDateTime(sample.admin_approval_exported_at)
     : null
 
-  // Clear stale queued intent after navigation. The derived item-id guard above
-  // prevents it from firing on the wrong item before this cleanup runs.
+  function closeEditor() {
+    if (isBusy || (editorDirty && !window.confirm('Discard unsaved text and label changes?'))) return
+    setEditorDirty(false)
+    setShowMaskEditor(false)
+  }
+
+  const leaveItem = useCallback((action: () => void) => {
+    if (isBusy || (hasDraft && !window.confirm('Discard unsaved changes and leave this item?'))) return
+    action()
+  }, [hasDraft, isBusy])
+
   useEffect(() => {
-    if (!pendingDecision || pendingDecision.itemId === currentItemId) return undefined
-
-    const frame = window.requestAnimationFrame(() => {
-      setPendingDecision((current) =>
-        current && current.itemId !== currentItemId ? null : current,
-      )
-    })
-
-    return () => window.cancelAnimationFrame(frame)
-  }, [currentItemId, pendingDecision])
-
-  // Reset visual state on item change (deferred to avoid flash of stale content)
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      setReviewerNote('')
-      setShowSubDialog(false)
-      setShowMaskEditor(false)
-      setShowDeleteConfirm(false)
-    })
-
-    return () => window.cancelAnimationFrame(frame)
-  }, [currentItemId])
+    if (!hasDraft) return
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload)
+  }, [hasDraft])
 
   // Keyboard shortcuts — only active when modal is open
   useEffect(() => {
     function handler(e: KeyboardEvent) {
-      // Don't intercept typing in form fields
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'TEXTAREA' || tag === 'INPUT') return
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+      if (showDeleteConfirm || showSubDialog || showMaskEditor) return
+      if (e.target instanceof Element && e.target.closest(
+        'input, textarea, select, button, [contenteditable], [role="combobox"], [role="listbox"], [role="option"]',
+      )) return
 
       switch (e.key) {
         case 'Escape':
           e.preventDefault()
-          if (!isBusy) onClose()
+          leaveItem(onClose)
           return
 
         case 'ArrowRight':
         case 'ArrowDown':
           if (!isBusy) {
             e.preventDefault()
-            onNext()
+            leaveItem(onNext)
           }
           return
 
@@ -219,12 +221,12 @@ export function ReviewModal({
         case 'ArrowUp':
           if (!isBusy) {
             e.preventDefault()
-            onPrev()
+            leaveItem(onPrev)
           }
           return
 
         case 'Enter':
-          if (readOnly || needsConfig || showMaskEditor) return
+          if (readOnly || decisionsBlocked || needsConfig) return
           if (item && sample) {
             e.preventDefault()
             setShowSubDialog(false)
@@ -237,7 +239,7 @@ export function ReviewModal({
           return
 
         case 'Backspace':
-          if (readOnly || showMaskEditor) return
+          if (readOnly || decisionsBlocked) return
           if (item && sample) {
             e.preventDefault()
             if (item.verdict === 'UNREALISTIC_VALUE' || item.verdict === 'WRONG_LABEL') {
@@ -258,13 +260,14 @@ export function ReviewModal({
 
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [canAct, needsConfig, showMaskEditor, isBusy, item, sample, readOnly, reviewerNote, saving, acquiringLock, onClose, onNext, onPrev, onSubmit])
+  }, [canAct, needsConfig, decisionsBlocked, showMaskEditor, showSubDialog, showDeleteConfirm,
+    isBusy, item, sample, readOnly, reviewerNote, saving, acquiringLock, onClose, onNext, onPrev, onSubmit, leaveItem])
 
   // Auto-fire a queued decision as soon as the lock is acquired and canAct flips true.
   // Guard on itemId so a pending decision queued for item N is never fired on item N+1
   // in case the effect runs before the item-change clear-effect above has committed.
   useEffect(() => {
-    if (!canAct || !pendingDecisionForItem || !item || !sample) return undefined
+    if (!canAct || showMaskEditor || showSubDialog || !pendingDecisionForItem || !item || !sample) return undefined
     if (needsConfig && pendingDecisionForItem.decision === 'accept') return undefined
 
     const { decision, note, itemId } = pendingDecisionForItem
@@ -275,7 +278,7 @@ export function ReviewModal({
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [canAct, needsConfig, pendingDecisionForItem, item, sample, onSubmit])
+  }, [canAct, needsConfig, showMaskEditor, showSubDialog, pendingDecisionForItem, item, sample, onSubmit])
 
   const verdictStyle = item ? VERDICT_STYLE[item.verdict as keyof typeof VERDICT_STYLE] : null
   const VerdictIcon = verdictStyle?.Icon ?? null
@@ -297,7 +300,7 @@ export function ReviewModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070c]/75 px-4 py-6 backdrop-blur-sm"
       onMouseDown={(e) => {
-        if (!isBusy && e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) leaveItem(onClose)
       }}
     >
       <div
@@ -324,7 +327,7 @@ export function ReviewModal({
               <button
                 type="button"
                 aria-pressed={isAdminApproved}
-                disabled={approvalSaving || isBusy || !onToggleSampleApproval}
+                disabled={hasDraft || isBusy || !onToggleSampleApproval}
                 onClick={() => {
                   if (!onToggleSampleApproval) return
                   void onToggleSampleApproval(sample, !isAdminApproved)
@@ -348,7 +351,7 @@ export function ReviewModal({
               <button
                 type="button"
                 aria-pressed={showDeleteConfirm}
-                disabled={deletingSample || isBusy || !onDeleteSample}
+                disabled={hasDraft || isBusy || !onDeleteSample}
                 onClick={() => setShowDeleteConfirm((value) => !value)}
                 className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition-[background-color,border-color,color,opacity] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
                 style={{
@@ -367,7 +370,7 @@ export function ReviewModal({
             ) : null}
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => leaveItem(onClose)}
               disabled={isBusy}
               aria-label="Close"
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#aeb7c8] transition-[background-color,border-color,color,opacity] hover:border-[#343a4f] hover:bg-[#252b38] hover:text-[#edf0f7] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-[#aeb7c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
@@ -382,7 +385,7 @@ export function ReviewModal({
           <div className="mb-5 flex items-center gap-2">
           <button
             type="button"
-            onClick={onPrev}
+            onClick={() => leaveItem(onPrev)}
             disabled={currentIndex <= 0 || isBusy}
             className="inline-flex items-center gap-2 rounded-lg border border-[#343b50] bg-[#252b38] px-4 py-2 text-sm font-medium text-[#edf0f7] transition-[background-color,border-color,color] hover:border-[#60a5fa] hover:text-[#ffffff] disabled:cursor-default disabled:opacity-35 disabled:hover:border-[#343b50] disabled:hover:text-[#edf0f7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
           >
@@ -397,8 +400,8 @@ export function ReviewModal({
           </span>
           <button
             type="button"
-            onClick={onNext}
-            disabled={currentIndex >= totalCount - 1 || isBusy}
+            onClick={() => leaveItem(onNext)}
+            disabled={(!hasMore && currentIndex >= totalCount - 1) || isBusy}
             className="inline-flex items-center gap-2 rounded-lg border border-[#343b50] bg-[#252b38] px-4 py-2 text-sm font-medium text-[#edf0f7] transition-[background-color,border-color,color] hover:border-[#60a5fa] hover:text-[#ffffff] disabled:cursor-default disabled:opacity-35 disabled:hover:border-[#343b50] disabled:hover:text-[#edf0f7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
           >
             Next
@@ -412,7 +415,7 @@ export function ReviewModal({
             <p className="text-sm mb-3">{notice || 'Failed to load item'}</p>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => leaveItem(onClose)}
               className="rounded-lg px-4 py-2 text-sm transition-[background-color,border-color,color] hover:border-[#60a5fa] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
               style={{ border: '1px solid #343b50', background: '#252b38', color: '#edf0f7' }}
             >
@@ -462,7 +465,7 @@ export function ReviewModal({
                   </button>
                   <button
                     type="button"
-                    disabled={deletingSample || !onDeleteSample}
+                    disabled={hasDraft || isBusy || !onDeleteSample}
                     onClick={() => {
                       if (!sample || !onDeleteSample) return
                       void onDeleteSample(sample)
@@ -616,7 +619,14 @@ export function ReviewModal({
                     <button
                       type="button"
                       disabled={!hasLock || isBusy}
-                      onClick={() => setShowMaskEditor((value) => !value)}
+                      onClick={() => {
+                        if (showMaskEditor) closeEditor()
+                        else {
+                          setShowSubDialog(false)
+                          setPendingDecision(null)
+                          setShowMaskEditor(true)
+                        }
+                      }}
                       className="inline-flex items-center gap-2 rounded-lg border border-[#343b50] bg-[#252b38] px-3 py-1.5 text-sm font-medium text-[#edf0f7] transition-[background-color,border-color,color,opacity] hover:border-[#60a5fa] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#343b50] disabled:hover:text-[#edf0f7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
                       aria-expanded={showMaskEditor}
                     >
@@ -660,10 +670,12 @@ export function ReviewModal({
                 labelOptions={labelOptions}
                 saving={saving}
                 canEdit={hasLock && !isBusy}
-                onClose={() => setShowMaskEditor(false)}
-                onSave={(editingSample, sourceText, privacyMask) =>
-                  onSaveSampleMask(item, editingSample, sourceText, privacyMask)
-                }
+                onDirtyChange={setEditorDirty}
+                onClose={closeEditor}
+                onSave={async (editingSample, sourceText, privacyMask) => {
+                  if (reviewerNote.trim() && !window.confirm('Save edits and finish this item without the reviewer note?')) return
+                  await onSaveSampleMask(item, editingSample, sourceText, privacyMask)
+                }}
               />
             )}
 
@@ -681,6 +693,7 @@ export function ReviewModal({
                   aria-label="Reviewer note"
                   name="reviewer-note"
                   autoComplete="off"
+                  disabled={isBusy || showDeleteConfirm}
                   value={reviewerNote}
                   onChange={(e) => setReviewerNote(e.target.value)}
                   placeholder="Optional reviewer note…"
@@ -697,6 +710,11 @@ export function ReviewModal({
               </div>
             )}
 
+            {editorDirty && (
+              <p role="status" className="mb-3 text-sm text-amber-200">
+                Save or discard your edits before making a decision.
+              </p>
+            )}
             {/* ── Action bar ── */}
             {readOnly ? (
               <div
@@ -740,7 +758,7 @@ export function ReviewModal({
                               // truly disable only when saving (mid-submit) or genuinely unactionable.
                               const acceptQueued =
                                 pendingDecisionForItem?.decision === 'accept'
-                              const acceptClickable = !needsConfig && (canAct || (acquiringLock && !saving))
+                              const acceptClickable = !decisionsBlocked && !needsConfig && (canAct || (acquiringLock && !saving))
                               return (
                                 <button
                                   type="button"
@@ -800,7 +818,7 @@ export function ReviewModal({
                               const denyQueued =
                                 pendingDecisionForItem?.decision === 'deny'
                               // Only allow queueing for simple (no-subdialog) deny verdicts
-                              const denyClickable = canAct || (denySimple && acquiringLock && !saving)
+                              const denyClickable = !decisionsBlocked && (canAct || (denySimple && acquiringLock && !saving))
                               return (
                                 <button
                                   type="button"
@@ -918,10 +936,11 @@ export function ReviewModal({
                   ).map(({ label, decision }) => (
                     <button
                       key={decision}
+                      disabled={!canAct}
                       type="button"
                       onClick={() => {
                         setShowSubDialog(false)
-                        if (sample) void onSubmit(item, sample, decision, reviewerNote)
+                        if (sample && canAct) void onSubmit(item, sample, decision, reviewerNote)
                       }}
                       className="rounded-lg px-3.5 py-2 text-sm font-medium transition-[background-color,border-color,color] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]"
                       style={{

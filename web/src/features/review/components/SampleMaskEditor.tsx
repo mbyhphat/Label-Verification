@@ -3,6 +3,7 @@ import {
   type CompositionEvent,
   type KeyboardEvent,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,7 @@ type SampleMaskEditorProps = {
   labelOptions: string[]
   saving: boolean
   canEdit: boolean
+  onDirtyChange: (dirty: boolean) => void
   onClose: () => void
   onSave: (
     sample: ReviewSample,
@@ -434,6 +436,7 @@ export function SampleMaskEditor({
   labelOptions,
   saving,
   canEdit,
+  onDirtyChange,
   onClose,
   onSave,
 }: SampleMaskEditorProps) {
@@ -502,6 +505,12 @@ export function SampleMaskEditor({
       JSON.stringify(draftMask),
     [draftMask, sample.current_privacy_mask, sample.current_source_text, sourceText],
   )
+
+  const unappliedJson = !importJsonApplied && importJsonText.trim().length > 0
+  const hasDraft = isDirty || unappliedJson
+  useLayoutEffect(() => {
+    onDirtyChange(hasDraft)
+  }, [hasDraft, onDirtyChange])
 
   useEffect(() => {
     if (!isEditingText) return
@@ -707,7 +716,7 @@ export function SampleMaskEditor({
     canEdit && hasSelection && Boolean(effectiveSelectedLabel) && !selectionOverlapsExisting(null)
   const canApplySelection =
     canEdit && selectedIndex != null && hasSelection && !selectionOverlapsExisting(selectedIndex)
-  const canSave = canEdit && isDirty && invalidCount === 0 && !hasOverlap && !saving
+  const canSave = canEdit && !unappliedJson && isDirty && invalidCount === 0 && !hasOverlap && !saving
 
   // Action panel shows one of three modes
   const actionMode = selectedIndex != null ? 'entry' : hasSelection ? 'selection' : 'idle'
@@ -728,6 +737,7 @@ export function SampleMaskEditor({
             variant="ghost"
             size="icon-sm"
             aria-label="Close label editor"
+            disabled={saving}
             onClick={onClose}
           >
             <X />
@@ -1215,8 +1225,10 @@ export function SampleMaskEditor({
           type="button"
           variant="outline"
           size="sm"
-          disabled={!isDirty || saving}
+          disabled={!hasDraft || saving}
           onClick={() => {
+            if (!window.confirm('Discard unsaved text and label changes?')) return
+            setImportJsonText('')
             setDraftSourceText(sample.current_source_text)
             setDraftMask(normalizeMask(sample.current_source_text, sample.current_privacy_mask))
             setIsEditingText(false)
@@ -1230,6 +1242,7 @@ export function SampleMaskEditor({
         >
           Reset
         </Button>
+        {unappliedJson && <span className="text-xs text-muted-foreground">Apply or clear the JSON before saving.</span>}
         <Button type="button" size="sm" disabled={!canSave} onClick={() => void saveMask()}>
           <Save className="h-3.5 w-3.5" aria-hidden="true" />
           {saving ? 'Saving…' : 'Save Changes'}

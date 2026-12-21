@@ -76,6 +76,14 @@ export type Database = {
         }
         Returns: ReviewSample
       }
+      renew_sample_lock: {
+        Args: {
+          p_sample_id: string
+          p_expected_version: number
+          p_ttl_seconds?: number
+        }
+        Returns: string
+      }
       release_sample_lock: {
         Args: {
           p_sample_id: string

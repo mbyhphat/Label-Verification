@@ -5,13 +5,11 @@ import type {
   Dataset,
   Json,
   PrivacyMaskEntry,
-  ReviewBundle,
   ReviewDecision,
   ReviewItem,
   ReviewSample,
 } from '@/types/domain'
 import {
-  acquireSampleLock,
   countLabeledReviewItemsFiltered,
   countReviewItemsFiltered,
   deleteReviewSample as deleteReviewSampleRpc,
@@ -23,6 +21,7 @@ import {
   openSample,
   parseSampleIdSearch,
   releaseSampleLock,
+  renewSampleLock,
   setSampleAdminApproval as setSampleAdminApprovalRpc,
   submitReviewDecision,
   updateReviewSampleMask,
@@ -70,11 +69,13 @@ export type ReviewWorkspaceFilters = {
   verdict?: ReviewItem['verdict'] | null
   search?: string | null
   sampleIdSearch?: string | null
-  pagePollingPaused?: boolean
+  modalOpen?: boolean
 }
 
-type OpenItemOptions = {
-  readOnly?: boolean
+function belongsToQueue(item: ReviewItem, mode: ReviewViewMode) {
+  return mode === 'review'
+    ? item.status === 'pending' && item.decision == null
+    : item.status === 'completed' && item.decision != null
 }
 
 type LoadItemsOptions = {
@@ -114,11 +115,8 @@ export type ReviewWorkspaceState = {
   loadPreviousPage: () => Promise<ReviewItem[]>
   refreshCurrentPage: () => Promise<ReviewItem[]>
   refreshCounts: () => Promise<void>
-  openItem: (
-    item: ReviewItem,
-    prefetchedBundle?: ReviewBundle,
-    options?: OpenItemOptions,
-  ) => Promise<void>
+  openItem: (item: ReviewItem) => Promise<void>
+  closeItem: () => void
   submitDecision: (
     item: ReviewItem,
     sample: ReviewSample,
@@ -131,10 +129,9 @@ export type ReviewWorkspaceState = {
     sample: ReviewSample,
     sourceText: string,
     privacyMask: PrivacyMaskEntry[],
-  ) => Promise<void>
+  ) => Promise<boolean>
   setSampleAdminApproval: (sampleId: string, approved: boolean) => Promise<boolean>
   deleteSample: (sampleId: string) => Promise<boolean>
-  releaseLock: (sampleId: string) => Promise<void>
 }
 
 function createEmptyCounts(): DatasetReviewItemCounts {
@@ -177,15 +174,6 @@ function createInitialPageInfo(): ReviewPageInfo {
     previousCursors: [],
     filteredTotal: null,
   }
-}
-
-function patchReviewItem(items: ReviewItem[], item: ReviewItem): ReviewItem[] {
-  const idx = items.findIndex((current) => current.id === item.id)
-  if (idx === -1) return items
-
-  const next = [...items]
-  next[idx] = item
-  return next
 }
 
 function patchReviewItems(items: ReviewItem[], updatedItems: ReviewItem[]): ReviewItem[] {
@@ -235,18 +223,18 @@ export function useReviewWorkspace(
   const activeDatasetIdRef = useRef<string | null>(null)
   const viewModeRef = useRef<ReviewViewMode>('review')
   const loadRequestIdRef = useRef(0)
-  const countsRefreshInFlightRef = useRef(false)
+  const countsRequestId = useRef(0)
   const pageRefreshInFlightRef = useRef(false)
   const allItemsRef = useRef<ReviewItem[]>([])
   const loadingItemsRef = useRef(false)
   const savingRef = useRef(false)
   const acquiringLockRef = useRef(false)
-  const pagePollingPausedRef = useRef(false)
+  const modalOpenRef = useRef(false)
 
   const verdictFilter = filters.verdict ?? null
   const searchFilter = filters.search?.trim() || null
   const sampleIdSearchFilter = filters.sampleIdSearch?.trim() || null
-  const pagePollingPaused = filters.pagePollingPaused === true
+  const modalOpen = filters.modalOpen === true
 
   const entityTypes = availableEntityTypes
   const items = allItems
@@ -295,15 +283,14 @@ export function useReviewWorkspace(
   }, [acquiringLock])
 
   useEffect(() => {
-    pagePollingPausedRef.current = pagePollingPaused
-  }, [pagePollingPaused])
+    modalOpenRef.current = modalOpen
+  }, [modalOpen])
 
   const refreshCounts = useCallback(async () => {
     const datasetId = activeDatasetIdRef.current
     const mode = viewModeRef.current
-    if (!datasetId || countsRefreshInFlightRef.current) return
-
-    countsRefreshInFlightRef.current = true
+    if (!datasetId) return
+    const request = ++countsRequestId.current
     setCountsStatus('loading')
 
     try {
@@ -331,17 +318,15 @@ export function useReviewWorkspace(
         search: searchFilter,
       })
 
-      if (activeDatasetIdRef.current !== datasetId || viewModeRef.current !== mode) return
+      if (request !== countsRequestId.current || activeDatasetIdRef.current !== datasetId || viewModeRef.current !== mode) return
       setReviewCounts(nextCounts)
       setAvailableEntityTypes(includeActiveEntityType(nextCounts.entity_types, activeEntityType))
       setPageInfo((prev) => ({ ...prev, filteredTotal: nextCounts.filtered_total }))
       setCountsStatus('ready')
     } catch {
-      if (activeDatasetIdRef.current === datasetId && viewModeRef.current === mode) {
+      if (request === countsRequestId.current && activeDatasetIdRef.current === datasetId && viewModeRef.current === mode) {
         setCountsStatus('error')
       }
-    } finally {
-      countsRefreshInFlightRef.current = false
     }
   }, [activeEntityType, sampleIdSearchFilter, searchFilter, verdictFilter])
 
@@ -412,6 +397,9 @@ export function useReviewWorkspace(
           return []
         }
 
+        if (modalOpenRef.current && !showLoading && !showNotice) return allItemsRef.current
+        nextPage.items = nextPage.items.filter((row) => belongsToQueue(row, mode))
+        allItemsRef.current = nextPage.items
         setAllItems(nextPage.items)
         setPageInfo((prev) => ({
           pageIndex,
@@ -426,7 +414,7 @@ export function useReviewWorkspace(
               ? null
               : prev.filteredTotal,
         }))
-        if (clearActive) {
+        if (clearActive && !modalOpenRef.current) {
           setSamplesById(new Map(pageSamples.map((sample) => [sample.id, sample])))
           setActiveItem(null)
           setActiveSample(null)
@@ -519,24 +507,48 @@ export function useReviewWorkspace(
     return (
       activeDatasetIdRef.current !== null &&
       document.visibilityState === 'visible' &&
-      !pagePollingPausedRef.current &&
+      !modalOpenRef.current &&
       !loadingItemsRef.current &&
       !savingRef.current &&
       !acquiringLockRef.current
     )
   }, [])
 
-  const releaseActive = useCallback(async () => {
-    if (!activeSample) return
-    try {
-      await releaseSampleLock(activeSample.id)
-      setActiveSample((prev) =>
-        prev ? { ...prev, locked_by: null, locked_until: null } : prev,
-      )
-    } catch (err) {
-      setNotice(formatSupabaseError(err))
-    }
-  }, [activeSample])
+  const heldLock = useRef<string | null>(null)
+  const openRequest = useRef(0)
+  const pendingReleases = useRef(new Map<string, Promise<void>>())
+
+  const releaseHeldLock = useCallback(() => {
+    const id = heldLock.current
+    if (!id) return
+    heldLock.current = null
+    const releases = pendingReleases.current
+    const done = releaseSampleLock(id)
+      .catch((err) => setNotice(formatSupabaseError(err)))
+      .finally(() => releases.delete(id))
+    releases.set(id, done)
+    setSamplesById((prev) => {
+      const cached = prev.get(id)
+      if (!cached || cached.locked_by !== session.user.id) return prev
+      return new Map(prev).set(id, { ...cached, locked_by: null, locked_until: null })
+    })
+  }, [session.user.id])
+
+  const closeItem = useCallback(() => {
+    openRequest.current++
+    releaseHeldLock()
+    setActiveItem(null)
+    setActiveSample(null)
+    setActiveItemReadOnly(false)
+    setAcquiringLock(false)
+  }, [releaseHeldLock])
+
+  useEffect(() => () => {
+    openRequest.current++
+    const id = heldLock.current
+    heldLock.current = null
+    if (id) void releaseSampleLock(id).catch(() => {})
+  }, [])
 
   // ── Bootstrap datasets; page loading is handled by the dataset/filter effect.
 
@@ -633,34 +645,54 @@ export function useReviewWorkspace(
     }
   }, [canPollPage, refreshCounts, refreshCurrentPageInternal])
 
-  // ── Lock refresh: renew every 30 s while held ──────────────────────
-
+  // A heartbeat may extend an existing lock only. Never replace the sample
+  // (and its text/version) with a response from an earlier editor session.
   useEffect(() => {
-    if (!activeSample || activeItemReadOnly) return undefined
+    if (!modalOpen || activeItemReadOnly || acquiringLock || saving || !activeSample ||
+        activeSample.locked_by !== session.user.id || !activeSample.locked_until) return
 
-    const timer = window.setInterval(() => {
-      const isOwnLock =
-        activeSample.locked_by === session.user.id &&
-        activeSample.locked_until &&
-        new Date(activeSample.locked_until).getTime() > Date.now()
-
-      if (isOwnLock) {
-        void acquireSampleLock(activeSample, 120)
-          .then((refreshed) => setActiveSample(refreshed))
-          .catch((err) => setNotice(formatSupabaseError(err)))
+    const { id, version, locked_until } = activeSample
+    let cancelled = false
+    const expire = () => {
+      if (cancelled || heldLock.current !== id) return
+      setActiveSample((current) => current?.id === id && current.version === version
+        ? { ...current, locked_until: null, locked_by: null } : current)
+      setNotice('Lock expired. Reopen this sample before saving.')
+    }
+    const expiry = window.setTimeout(expire, Math.max(0, Date.parse(locked_until) - Date.now()))
+    let renewing = false
+    const timer = window.setInterval(async () => {
+      if (cancelled || renewing || heldLock.current !== id || Date.parse(locked_until) <= Date.now()) return
+      renewing = true
+      try {
+        const until = await renewSampleLock(activeSample, 120)
+        if (cancelled || heldLock.current !== id) return
+        setActiveSample((current) => current?.id === id && current.version === version
+          ? { ...current, locked_until: until } : current)
+      } catch (err) {
+        if (cancelled || heldLock.current !== id) return
+        if (typeof err === 'object' && err && 'message' in err && err.message === 'lock_conflict_or_stale_version') {
+          expire()
+        } else {
+          setNotice(formatSupabaseError(err))
+        }
+      } finally {
+        renewing = false
       }
     }, 30_000)
 
-    return () => window.clearInterval(timer)
-  }, [activeItemReadOnly, activeSample, session.user.id])
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.clearTimeout(expiry)
+    }
+  }, [activeItemReadOnly, activeSample, acquiringLock, modalOpen, saving, session.user.id])
 
   // ── Public actions ─────────────────────────────────────────────────
 
   const selectDataset = useCallback(
     async (dataset: Dataset) => {
-      if (!activeItemReadOnly && activeSample?.locked_by === session.user.id) {
-        await releaseActive()
-      }
+      closeItem()
       saveLastDatasetId(dataset.id)
       activeDatasetIdRef.current = dataset.id
       setActiveDataset(dataset)
@@ -669,56 +701,43 @@ export function useReviewWorkspace(
       setAvailableEntityTypes([])
       setReviewCounts(createEmptyCounts())
       setSamplesById(new Map())
-      setActiveItem(null)
-      setActiveSample(null)
-      setActiveItemReadOnly(false)
       setPageInfo(createInitialPageInfo())
       setCountsStatus('idle')
       setLastSyncedAt(null)
     },
-    [activeItemReadOnly, activeSample?.locked_by, session.user.id, releaseActive],
+    [closeItem],
   )
 
   const selectEntityType = useCallback(
     (entityType: string | null) => {
-      if (!activeItemReadOnly && activeSample?.locked_by === session.user.id) {
-        void releaseActive()
-      }
+      closeItem()
       setActiveEntityType(entityType)
       setAllItems([])
       setReviewCounts({ ...createEmptyCounts(), entity_types: availableEntityTypes })
-      setActiveItem(null)
-      setActiveSample(null)
-      setActiveItemReadOnly(false)
       setPageInfo(createInitialPageInfo())
       setCountsStatus('idle')
       setLastSyncedAt(null)
     },
-    [activeItemReadOnly, activeSample?.locked_by, availableEntityTypes, session.user.id, releaseActive],
+    [availableEntityTypes, closeItem],
   )
 
   const selectViewMode = useCallback(
     (mode: ReviewViewMode) => {
       if (viewModeRef.current === mode) return
 
-      if (!activeItemReadOnly && activeSample?.locked_by === session.user.id) {
-        void releaseActive()
-      }
+      closeItem()
 
       viewModeRef.current = mode
       setViewMode(mode)
       setAllItems([])
       setReviewCounts({ ...createEmptyCounts(), entity_types: availableEntityTypes })
       setSamplesById(new Map())
-      setActiveItem(null)
-      setActiveSample(null)
-      setActiveItemReadOnly(false)
       setPageInfo(createInitialPageInfo())
       setCountsStatus('idle')
       setLastSyncedAt(null)
       setNotice('')
     },
-    [activeItemReadOnly, activeSample?.locked_by, availableEntityTypes, releaseActive, session.user.id],
+    [availableEntityTypes, closeItem],
   )
 
   const loadNextPage = useCallback(async () => {
@@ -745,100 +764,61 @@ export function useReviewWorkspace(
   }, [activeDataset, loadItems, pageInfo])
 
   const openItem = useCallback(
-    async (
-      item: ReviewItem,
-      prefetchedBundle?: ReviewBundle,
-      options: OpenItemOptions = {},
-    ) => {
+    async (item: ReviewItem) => {
+      const request = ++openRequest.current
+      const sampleId = item.sample_row_id
+      const cached = samplesById.get(sampleId)
+      const mode = viewModeRef.current
+      const readOnly = mode === 'labeled' || cached?.admin_approved_at != null
       setNotice('')
-
-      const isSameSample = activeSample?.id === item.sample_row_id
-      const hasMatchingPrefetch = prefetchedBundle?.sample.id === item.sample_row_id
-      const prefetchedSample = hasMatchingPrefetch ? prefetchedBundle?.sample : null
-      const cachedSample = samplesById.get(item.sample_row_id)
-      const readOnly =
-        options.readOnly === true ||
-        cachedSample?.admin_approved_at != null ||
-        prefetchedSample?.admin_approved_at != null
-      const listItem = allItems.find((current) => current.id === item.id) ?? item
-
-      if (prefetchedBundle && !hasMatchingPrefetch) {
-        void releaseSampleLock(prefetchedBundle.sample.id).catch(() => {})
-      }
-
-      if (readOnly) {
-        setActiveItemReadOnly(true)
-        setActiveItem(listItem)
-
-        setActiveSample(isSameSample ? (activeSample ?? null) : (cachedSample ?? null))
-
-        if (!hasMatchingPrefetch) {
-          setAcquiringLock(true)
-        }
-
-        try {
-          if (!activeItemReadOnly && activeSample?.id && activeSample.locked_by === session.user.id) {
-            void releaseSampleLock(activeSample.id).catch(() => {})
-          }
-
-          const bundle = hasMatchingPrefetch
-            ? prefetchedBundle
-            : await getReviewBundle(item.sample_row_id)
-          const bundleItem = bundle.items.find((current) => current.id === item.id) ?? listItem
-
-          setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
-          setActiveSample(bundle.sample)
-          setActiveItem(bundleItem)
-        } catch (err) {
-          setNotice(formatSupabaseError(err))
-        } finally {
-          setAcquiringLock(false)
-        }
-        return
-      }
-
-      setActiveItemReadOnly(false)
-
-      // Even under our lock a text edit can have moved other items in this sample.
-      setActiveItem(listItem)
-
-      setActiveSample(isSameSample ? (activeSample ?? null) : (cachedSample ?? null))
-
-      if (!hasMatchingPrefetch) {
-        setAcquiringLock(true)
-      }
+      setActiveItem(item)
+      setActiveItemReadOnly(readOnly)
+      setActiveSample(cached ?? null)
+      setAcquiringLock(true)
       try {
-        if (!activeItemReadOnly && activeSample?.id && !isSameSample) {
-          void releaseSampleLock(activeSample.id).catch(() => {})
-        }
+        if (heldLock.current !== sampleId || readOnly) releaseHeldLock()
+        // A rapid close and reopen must not let the previous release win.
+        const releasing = pendingReleases.current.get(sampleId)
+        if (releasing) await releasing
+        if (request !== openRequest.current) return
 
-        const bundle = hasMatchingPrefetch
-          ? prefetchedBundle
-          : await openSample(item.sample_row_id, 120)
-        const bundleItem = bundle.items.find((current) => current.id === item.id)
-        if (!bundleItem) {
-          void releaseSampleLock(bundle.sample.id).catch(() => {})
-          throw new Error('The review item is no longer available. Refresh the list.')
-        }
-        setActiveItem(bundleItem)
-        setAllItems((current) => patchReviewItems(current, bundle.items))
-        if (bundle.sample.admin_approved_at != null) {
-          setActiveItemReadOnly(true)
-          setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
-          setActiveSample(bundle.sample)
-          void releaseSampleLock(bundle.sample.id).catch(() => {})
+        const bundle = readOnly ? await getReviewBundle(sampleId) : await openSample(sampleId, 120)
+        if (request !== openRequest.current) {
+          if (!readOnly) await releaseSampleLock(sampleId)
           return
         }
-        setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
+        if (!readOnly) heldLock.current = sampleId
+        const fresh = bundle.items.find((row) => row.id === item.id)
+        setSamplesById((prev) => new Map(prev).set(sampleId, bundle.sample))
         setActiveSample(bundle.sample)
+        const rows = patchReviewItems(allItemsRef.current, bundle.items)
+          .filter((row) => belongsToQueue(row, mode) && (row.id !== item.id || fresh != null))
+        const countChanged = rows.length !== allItemsRef.current.length
+        allItemsRef.current = rows
+        setAllItems(rows)
+        if (countChanged) void refreshCounts()
+        if (!fresh || !belongsToQueue(fresh, mode)) {
+          setActiveItem(fresh ?? null)
+          setActiveItemReadOnly(true)
+          releaseHeldLock()
+          setNotice('This item is no longer in this queue. Close it to refresh the list.')
+          return
+        }
+        setActiveItem(fresh)
+        if (bundle.sample.admin_approved_at != null) {
+          setActiveItemReadOnly(true)
+          releaseHeldLock()
+        }
       } catch (err) {
+        if (request !== openRequest.current) return
+        releaseHeldLock()
         setActiveItemReadOnly(true)
         setNotice(formatSupabaseError(err))
       } finally {
-        setAcquiringLock(false)
+        if (request === openRequest.current) setAcquiringLock(false)
       }
     },
-    [activeItemReadOnly, activeSample, session.user.id, allItems, samplesById],
+    [refreshCounts, releaseHeldLock, samplesById],
   )
 
   const submitDecision = useCallback(
@@ -861,7 +841,9 @@ export function useReviewWorkspace(
           sourceText: preview.sourceText,
           privacyMask: preview.privacyMask,
         })
-        const nextItems = patchReviewItem(allItemsRef.current, result.item)
+        // submit_review_decision releases the lock in the same transaction.
+        heldLock.current = null
+        const nextItems = allItemsRef.current.filter((row) => row.id !== result.item.id)
         allItemsRef.current = nextItems
         setAllItems(nextItems)
         setActiveItem((prev) => (prev?.id === result.item.id ? result.item : prev))
@@ -908,9 +890,10 @@ export function useReviewWorkspace(
         if (!bundle || !currentItem || bundle.sample.version !== updated.version) {
           setActiveItem(null)
           setNotice('Changes saved. Reopen the sample to refresh the review positions.')
-          return
+          return true
         }
         const nextItems = patchReviewItems(allItemsRef.current, bundle.items)
+          .filter((row) => belongsToQueue(row, 'review'))
         allItemsRef.current = nextItems
         setAllItems(nextItems)
         setActiveItem(currentItem)
@@ -924,8 +907,10 @@ export function useReviewWorkspace(
           void refreshCounts()
         }
         setNotice('Sample text and labels updated.')
+        return !belongsToQueue(currentItem, 'review')
       } catch (err) {
         setNotice(formatSupabaseError(err))
+        return false
       } finally {
         setSaving(false)
       }
@@ -940,6 +925,8 @@ export function useReviewWorkspace(
       try {
         const result = await setSampleAdminApprovalRpc({ sampleId, approved })
         const nextItems = patchReviewItems(allItemsRef.current, result.items)
+          .filter((row) => belongsToQueue(row, viewModeRef.current))
+        if (approved && heldLock.current === sampleId) releaseHeldLock()
         allItemsRef.current = nextItems
         setAllItems(nextItems)
         setSamplesById((prev) => new Map(prev).set(result.sample.id, result.sample))
@@ -966,7 +953,7 @@ export function useReviewWorkspace(
         setSaving(false)
       }
     },
-    [activeEntityType, refreshCounts, sampleIdSearchFilter],
+    [activeEntityType, refreshCounts, releaseHeldLock, sampleIdSearchFilter],
   )
 
   const deleteSample = useCallback(
@@ -975,6 +962,7 @@ export function useReviewWorkspace(
       setNotice('')
       try {
         const result = await deleteReviewSampleRpc(sampleId)
+        if (heldLock.current === sampleId) heldLock.current = null
         const deletedItemIds = new Set(result.deletedItemIds)
         const nextItems = allItemsRef.current.filter((current) => !deletedItemIds.has(current.id))
         allItemsRef.current = nextItems
@@ -1041,6 +1029,6 @@ export function useReviewWorkspace(
     saveSampleMask,
     setSampleAdminApproval,
     deleteSample,
-    releaseLock: releaseSampleLock,
+    closeItem,
   }
 }

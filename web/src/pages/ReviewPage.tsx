@@ -5,13 +5,12 @@ import { AppHeader } from '@/components/AppHeader'
 import { Button } from '@/components/ui/button'
 import { getProjectPiiConfig } from '@/features/admin/api/pii-config.api'
 import { isProjectLabelList } from '@/features/review/utils/review.service'
-import { openSample } from '@/features/review/api/review.api'
 import { DatasetSidebar } from '@/features/review/components/DatasetSidebar'
 import { ExportButton } from '@/features/review/components/ExportButton'
 import { ReviewModal } from '@/features/review/components/ReviewModal'
 import { ReviewTable } from '@/features/review/components/ReviewTable'
 import { useReviewWorkspace } from '@/features/review/hooks/useReviewWorkspace'
-import type { PrivacyMaskEntry, ReviewBundle, ReviewDecision, ReviewItem, ReviewSample } from '@/types/domain'
+import type { PrivacyMaskEntry, ReviewDecision, ReviewItem, ReviewSample } from '@/types/domain'
 import {
   Select,
   SelectContent,
@@ -121,12 +120,12 @@ export function ReviewPage({
     saveSampleMask,
     setSampleAdminApproval,
     deleteSample,
-    releaseLock,
+    closeItem,
   } = useReviewWorkspace(session, {
     verdict: activeVerdictFilter,
     search: debouncedSearchQuery,
     sampleIdSearch: debouncedSampleIdSearch,
-    pagePollingPaused: modalItemId !== null,
+    modalOpen: modalItemId !== null,
   })
   const filteredItemsRef = useRef<ReviewItem[]>([])
   const submittedItemIdsRef = useRef<Set<string>>(new Set())
@@ -231,20 +230,11 @@ export function ReviewPage({
 
   // ── Navigation helper ──────────────────────────────────────────
   const navigateToItem = useCallback(
-    async (
-      item: ReviewItem,
-      prefetchedBundle?: ReviewBundle,
-    ) => {
+    async (item: ReviewItem) => {
       setModalItemId(item.id)
-      const cachedSample = samplesById.get(item.sample_row_id)
-      const sampleAlreadyApproved =
-        cachedSample?.admin_approved_at != null || prefetchedBundle?.sample.admin_approved_at != null
-
-      await openItem(item, prefetchedBundle, {
-        readOnly: viewMode === 'labeled' || sampleAlreadyApproved,
-      })
+      await openItem(item)
     },
-    [openItem, samplesById, viewMode],
+    [openItem],
   )
 
   const handleOpenItem = useCallback(
@@ -258,10 +248,9 @@ export function ReviewPage({
     if (decisionInFlightItemIdRef.current !== null) return
 
     setModalItemId(null)
-    if (activeSample && !activeItemReadOnly) {
-      void releaseLock(activeSample.id)
-    }
-  }, [activeItemReadOnly, activeSample, releaseLock])
+    closeItem()
+    if (activeItemReadOnly && viewMode === 'review') void refreshCurrentPage()
+  }, [activeItemReadOnly, closeItem, refreshCurrentPage, viewMode])
 
   const handleModalPrev = useCallback(() => {
     if (modalItemIndex > 0 && !acquiringLock && submittingItemId === null) {
@@ -278,35 +267,14 @@ export function ReviewPage({
     }
 
     if (pageInfo.hasMore) {
-      void loadNextPage().then((nextPageItems) => {
-        const nextItem =
-          nextPageItems.find((candidate) =>
-            isActionableReviewItem(candidate, submittedItemIdsRef.current),
-          ) ?? nextPageItems[0] ?? null
-        if (nextItem) void navigateToItem(nextItem)
+      closeItem()
+      setModalItemId(null)
+      void loadNextPage().then((rows) => {
+        if (rows[0]) void navigateToItem(rows[0])
       })
     }
-  }, [
-    acquiringLock,
-    filteredItems,
-    loadNextPage,
-    modalItemIndex,
-    navigateToItem,
-    pageInfo.hasMore,
-    submittingItemId,
-  ])
-
-  const handleNextPage = useCallback(() => {
-    setModalItemId(null)
-    if (activeSample && !activeItemReadOnly) void releaseLock(activeSample.id)
-    void loadNextPage()
-  }, [activeItemReadOnly, activeSample, loadNextPage, releaseLock])
-
-  const handlePreviousPage = useCallback(() => {
-    setModalItemId(null)
-    if (activeSample && !activeItemReadOnly) void releaseLock(activeSample.id)
-    void loadPreviousPage()
-  }, [activeItemReadOnly, activeSample, loadPreviousPage, releaseLock])
+  }, [acquiringLock, closeItem, filteredItems, loadNextPage, modalItemIndex, navigateToItem,
+    pageInfo.hasMore, submittingItemId])
 
   const handleRefreshPage = useCallback(() => {
     void refreshCurrentPage()
@@ -334,12 +302,15 @@ export function ReviewPage({
       setDeletingSampleId(sample.id)
       try {
         const deleted = await deleteSample(sample.id)
-        if (deleted) setModalItemId(null)
+        if (deleted) {
+          closeItem()
+          setModalItemId(null)
+        }
       } finally {
         setDeletingSampleId((current) => (current === sample.id ? null : current))
       }
     },
-    [canAdminActiveDataset, deleteSample, deletingSampleId],
+    [canAdminActiveDataset, closeItem, deleteSample, deletingSampleId],
   )
 
   const handleSelectViewMode = useCallback(
@@ -360,6 +331,8 @@ export function ReviewPage({
       if (
         decisionInFlightItemIdRef.current !== null ||
         viewMode === 'labeled' ||
+        activeItemReadOnly || item.status !== 'pending' || item.decision != null ||
+        sample.id !== item.sample_row_id ||
         (decision === 'accept' && item.verdict === 'WRONG_LABEL' && !projectLabelOptions) ||
         sample.admin_approved_at != null
       ) {
@@ -370,18 +343,12 @@ export function ReviewPage({
       setSubmittingItemId(item.id)
 
       try {
-        // Pre-compute for opportunistic prefetching before the network round-trip.
-        // Next item after submit uses the authoritative re-computation below — not this value.
-        const precomputedNext = findNextActionableItem(
+        // Keep the position in the current page before removing the submitted row.
+        const nextItem = findNextActionableItem(
           filteredItemsRef.current,
           item.id,
           submittedItemIdsRef.current,
         )
-        const canPrefetchNext = precomputedNext !== null && precomputedNext.sample_row_id !== sample.id
-        const prefetchedBundlePromise = canPrefetchNext
-          ? openSample(precomputedNext.sample_row_id, 120).catch(() => null)
-          : Promise.resolve<ReviewBundle | null>(null)
-
         const submitted = await submitDecision(
           item,
           sample,
@@ -390,56 +357,24 @@ export function ReviewPage({
           projectLabelOptions ?? undefined,
         )
 
-        if (!submitted) {
-          void prefetchedBundlePromise.then((bundle) => {
-            if (bundle) void releaseLock(bundle.sample.id).catch(() => {})
-          })
+        if (!submitted) return
+
+        submittedItemIdsRef.current.add(item.id)
+        if (nextItem) {
+          await navigateToItem(nextItem)
           return
         }
-
-        submittedItemIdsRef.current = new Set(submittedItemIdsRef.current).add(item.id)
-
-        // Re-compute after submit: local patch (upsertReviewItem) + submittedItemIdsRef
-        // must both be reflected before auto-advance.
-        const nextItem = findNextActionableItem(
-          filteredItemsRef.current,
-          item.id,
-          submittedItemIdsRef.current,
-        )
-
-        if (nextItem) {
-          // Reuse the prefetch only when it targeted the same sample we're navigating
-          // to; otherwise release that lock and let openItem acquire a fresh one.
-          const prefetchMatchesSample = precomputedNext?.sample_row_id === nextItem.sample_row_id
-          let prefetchedBundle: ReviewBundle | null = null
-          if (prefetchMatchesSample) {
-            prefetchedBundle = await prefetchedBundlePromise
-          } else {
-            void prefetchedBundlePromise.then((bundle) => {
-              if (bundle) void releaseLock(bundle.sample.id).catch(() => {})
-            })
+        closeItem()
+        if (pageInfo.hasMore) {
+          const rows = await loadNextPage()
+          const next = rows.find((row) => isActionableReviewItem(row, submittedItemIdsRef.current))
+          if (next) {
+            await navigateToItem(next)
+            return
           }
-          await navigateToItem(nextItem, prefetchedBundle ?? undefined)
-        } else {
-          void prefetchedBundlePromise.then((bundle) => {
-            if (bundle) void releaseLock(bundle.sample.id).catch(() => {})
-          })
-
-          if (pageInfo.hasMore) {
-            const nextPageItems = await loadNextPage()
-            const nextPageItem =
-              nextPageItems.find((candidate) =>
-                isActionableReviewItem(candidate, submittedItemIdsRef.current),
-              ) ?? null
-
-            if (nextPageItem) {
-              await navigateToItem(nextPageItem)
-              return
-            }
-          }
-
-          setModalItemId(null)
         }
+        setModalItemId(null)
+        if (debouncedSampleIdSearch || pageInfo.pageIndex > 1) void refreshCurrentPage()
       } finally {
         if (decisionInFlightItemIdRef.current === item.id) {
           decisionInFlightItemIdRef.current = null
@@ -447,7 +382,8 @@ export function ReviewPage({
         }
       }
     },
-    [loadNextPage, navigateToItem, pageInfo.hasMore, projectLabelOptions, releaseLock, submitDecision, viewMode],
+    [activeItemReadOnly, closeItem, debouncedSampleIdSearch, loadNextPage, navigateToItem,
+      pageInfo.hasMore, pageInfo.pageIndex, projectLabelOptions, refreshCurrentPage, submitDecision, viewMode],
   )
 
   const handleModalSaveSampleMask = useCallback(
@@ -457,9 +393,14 @@ export function ReviewPage({
       sourceText: string,
       privacyMask: PrivacyMaskEntry[],
     ) => {
-      await saveSampleMask(item, sample, sourceText, privacyMask)
+      const completed = await saveSampleMask(item, sample, sourceText, privacyMask)
+      if (completed) {
+        closeItem()
+        setModalItemId(null)
+        if (debouncedSampleIdSearch || filteredItems.length <= 1) void refreshCurrentPage()
+      }
     },
-    [saveSampleMask],
+    [closeItem, debouncedSampleIdSearch, filteredItems.length, refreshCurrentPage, saveSampleMask],
   )
 
   const modalReadOnly = activeItemReadOnly || activeSample?.admin_approved_at != null
@@ -489,7 +430,7 @@ export function ReviewPage({
         </span>
         <span style={{ color: '#343b50' }}>·</span>
         <span style={{ color: '#aeb7c8' }}>
-          {stats.completed}/{stats.total} reviewed
+          {viewMode === 'review' ? `${stats.pending} pending` : `${stats.completed} labeled`}
         </span>
       </div>
     ) : null
@@ -500,20 +441,22 @@ export function ReviewPage({
       className="flex flex-col h-svh"
       style={{ background: '#0d1017', color: '#edf0f7' }}
     >
-      <AppHeader
-        canShowAdmin={canShowAdmin}
-        onSignOut={onSignOut}
-        stats={headerStats}
-        actions={
-          <ExportButton
-            dataset={activeDataset}
-            canExportPartitions={canAdminActiveDataset}
-          />
-        }
-      />
+      <div className="contents" inert={modalItemId !== null}>
+        <AppHeader
+          canShowAdmin={canShowAdmin}
+          onSignOut={onSignOut}
+          stats={headerStats}
+          actions={
+            <ExportButton
+              dataset={activeDataset}
+              canExportPartitions={canAdminActiveDataset}
+            />
+          }
+        />
+      </div>
 
       {/* ── Body ── */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 overflow-hidden" inert={modalItemId !== null}>
         {/* Dataset sidebar */}
         <DatasetSidebar
           datasets={datasets}
@@ -706,7 +649,7 @@ export function ReviewPage({
                   variant="outline"
                   size="sm"
                   disabled={loadingItems || pageInfo.pageIndex <= 1}
-                  onClick={handlePreviousPage}
+                  onClick={() => void loadPreviousPage()}
                   aria-label={viewMode === 'labeled' ? 'Previous labeled items page' : 'Previous review items page'}
                 >
                   <ChevronLeft aria-hidden="true" className="h-4 w-4" />
@@ -717,7 +660,7 @@ export function ReviewPage({
                   variant="outline"
                   size="sm"
                   disabled={loadingItems || !pageInfo.hasMore}
-                  onClick={handleNextPage}
+                  onClick={() => void loadNextPage()}
                   aria-label={viewMode === 'labeled' ? 'Next labeled items page' : 'Next review items page'}
                 >
                   Next
@@ -771,6 +714,8 @@ export function ReviewPage({
       {/* ── Detail modal ── */}
       {modalItemId !== null && (
         <ReviewModal
+          key={modalItemId}
+          hasMore={pageInfo.hasMore}
           item={activeItem}
           sample={activeSample}
           currentIndex={modalItemIndex}
