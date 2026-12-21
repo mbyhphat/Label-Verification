@@ -1,8 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { collectExportRows } from '../src/features/review/utils/export-pages.ts'
 import { buildHighlightedSourceHtml } from '../src/features/review/utils/highlight-source.ts'
 import { resolveRange } from '../src/features/review/utils/mask-operations.ts'
 import { buildDecisionPreview } from '../src/features/review/utils/review.service.ts'
+
+test('export keeps reading below the requested page size and excludes later inserts', async () => {
+  const data = Array.from({ length: 2305 }, (_, index) => index * 2)
+  const last = data.at(-1)
+  const count = data.length
+  data.push(last + 1)
+  const result = await collectExportRows(count, last, (id) => id, async (after, upper) =>
+    data.filter((id) => (after == null || id > after) && id <= upper).slice(0, 137))
+  assert.deepEqual(result, data.slice(0, count))
+  assert.deepEqual(await collectExportRows(0, undefined, (id) => id, assert.fail), [])
+})
+
+test('export rejects missing, duplicate, out-of-order and incomplete pages', async () => {
+  for (const page of [[], [1], [1, 1], [2, 1], [1, 2], [1, 4], [1, 2, 3]]) {
+    await assert.rejects(collectExportRows(2, 3, (id) => id, async () => page), /incomplete/)
+  }
+  await assert.rejects(collectExportRows(null, 3, (id) => id, assert.fail), /incomplete/)
+})
 
 const first = { label: 'NAME', value: 'An', start: 0, end: 2 }
 const second = { ...first, start: 6, end: 8 }

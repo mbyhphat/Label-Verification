@@ -45,7 +45,7 @@ export async function checkExistingDataset(
 
   let query = supabase
     .from('datasets')
-    .select('*')
+    .select('id,project_id,source_key,entity_type,language,folder,created_by,created_at')
     .eq('project_id', projectId)
     .eq('source_key', folder.sourceKey)
     .eq('language', folder.language)
@@ -56,17 +56,11 @@ export async function checkExistingDataset(
   if (datasetError) throw datasetError
   if (!dataset) return { dataset: null, existingEntityTypes: [] }
 
-  const { data: rows, error: rowsError } = await supabase
-    .from('review_items')
-    .select('entity_type')
-    .eq('dataset_id', dataset.id)
-
-  if (rowsError) throw rowsError
-
-  return {
-    dataset,
-    existingEntityTypes: Array.from(new Set(rows.map((row) => row.entity_type))).sort(),
-  }
+  const { data: existingEntityTypes, error } = await supabase.rpc('dataset_entity_types', {
+    p_dataset_id: dataset.id,
+  })
+  if (error) throw error
+  return { dataset, existingEntityTypes }
 }
 
 export type ImportProgressUpdate = {

@@ -2,14 +2,14 @@ import { useRef } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Check, LoaderCircle, ShieldCheck, XCircle } from 'lucide-react'
-import type { ReviewItem, ReviewSample } from '@/types/domain'
+import type { ReviewItem, ReviewSampleSummary } from '@/types/domain'
 
 export type ReviewTableMode = 'review' | 'labeled'
 
 type ReviewTableProps = {
   mode?: ReviewTableMode
   items: ReviewItem[]
-  samplesById: Map<string, ReviewSample>
+  samplesById: Map<string, ReviewSampleSummary>
   activeItemId: string | null
   currentUserId: string
   canAdminApprove?: boolean
@@ -55,7 +55,7 @@ const VERDICT_BADGE: Record<
 
 const ESTIMATE_ROW_HEIGHT = 54
 
-function getLockLabel(sample: ReviewSample | undefined, userId: string): string {
+function getLockLabel(sample: ReviewSampleSummary | undefined, userId: string): string {
   if (!sample?.locked_by || !sample.locked_until) return 'Free'
   if (new Date(sample.locked_until).getTime() < Date.now()) return 'Expired'
   return sample.locked_by === userId ? 'Yours' : 'Locked'

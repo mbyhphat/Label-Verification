@@ -73,7 +73,7 @@ export type Dataset = {
   entity_type: string
   language: string
   folder: string | null
-  metadata: Json
+  metadata?: Json
   created_by: string | null
   created_at: string
 }
@@ -84,11 +84,11 @@ export type ReviewSample = {
   sample_index: number
   sample_key: string
   language: string
-  original_source_text: string
+  original_source_text?: string
   current_source_text: string
-  original_privacy_mask: PrivacyMaskEntry[]
+  original_privacy_mask?: PrivacyMaskEntry[]
   current_privacy_mask: PrivacyMaskEntry[]
-  raw_output: Json
+  raw_output?: Json
   version: number
   locked_by: string | null
   locked_until: string | null
@@ -101,6 +101,10 @@ export type ReviewSample = {
   updated_at: string
   created_at: string
 }
+
+export type ReviewSampleSummary = Pick<ReviewSample,
+  'id' | 'locked_by' | 'locked_until' | 'admin_approved_at' | 'admin_approval_exported_at'
+>
 
 export type ReviewItem = {
   id: string

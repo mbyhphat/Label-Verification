@@ -227,10 +227,10 @@ export function ReviewModal({
 
         case 'Enter':
           if (readOnly || decisionsBlocked || needsConfig) return
-          if (item && sample) {
+          if (item && (sample || acquiringLock)) {
             e.preventDefault()
             setShowSubDialog(false)
-            if (canAct) {
+            if (canAct && sample) {
               void onSubmit(item, sample, 'accept', reviewerNote)
             } else if (acquiringLock && !saving) {
               setPendingDecision({ decision: 'accept', note: reviewerNote, itemId: item.id })
@@ -240,14 +240,14 @@ export function ReviewModal({
 
         case 'Backspace':
           if (readOnly || decisionsBlocked) return
-          if (item && sample) {
+          if (item && (sample || acquiringLock)) {
             e.preventDefault()
             if (item.verdict === 'UNREALISTIC_VALUE' || item.verdict === 'WRONG_LABEL') {
               // Sub-dialog requires deliberate user interaction — don't queue it
               if (canAct) setShowSubDialog((v) => !v)
             } else {
               setShowSubDialog(false)
-              if (canAct) {
+              if (canAct && sample) {
                 void onSubmit(item, sample, 'deny', reviewerNote)
               } else if (acquiringLock && !saving) {
                 setPendingDecision({ decision: 'deny', note: reviewerNote, itemId: item.id })
@@ -764,9 +764,9 @@ export function ReviewModal({
                                   type="button"
                                   disabled={!acceptClickable}
                                   onClick={() => {
-                                    if (!sample || saving) return
+                                    if (saving || (!sample && !acquiringLock)) return
                                     setShowSubDialog(false)
-                                    if (canAct) {
+                                    if (canAct && sample) {
                                       void onSubmit(item, sample, 'accept', reviewerNote)
                                     } else if (acquiringLock) {
                                       setPendingDecision({ decision: 'accept', note: reviewerNote, itemId: item.id })
@@ -824,12 +824,12 @@ export function ReviewModal({
                                   type="button"
                                   disabled={!denyClickable}
                                   onClick={() => {
-                                    if (!sample || saving) return
+                                    if (saving || (!sample && !acquiringLock)) return
                                     if (item.verdict === 'UNREALISTIC_VALUE' || item.verdict === 'WRONG_LABEL') {
                                       if (canAct) setShowSubDialog((v) => !v)
                                     } else {
                                       setShowSubDialog(false)
-                                      if (canAct) {
+                                      if (canAct && sample) {
                                         void onSubmit(item, sample, 'deny', reviewerNote)
                                       } else if (acquiringLock) {
                                         setPendingDecision({ decision: 'deny', note: reviewerNote, itemId: item.id })

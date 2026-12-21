@@ -68,6 +68,14 @@ export type Database = {
     }
     Views: Record<string, never>
     Functions: {
+      dataset_entity_types: {
+        Args: { p_dataset_id: string }
+        Returns: string[]
+      }
+      review_sample_detail: {
+        Args: { p_sample_id: string; p_acquire: boolean; p_ttl_seconds?: number }
+        Returns: ReviewBundle
+      }
       acquire_sample_lock: {
         Args: {
           p_sample_id: string

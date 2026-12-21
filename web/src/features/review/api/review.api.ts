@@ -8,7 +8,10 @@ import type {
   ReviewDecision,
   ReviewItem,
   ReviewSample,
+  ReviewSampleSummary,
 } from '@/types/domain'
+
+import { collectExportRows } from '../utils/export-pages'
 
 type JsonRecord = { [key: string]: Json | undefined }
 
@@ -37,7 +40,7 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-const SAMPLE_EXPORT_PAGE_SIZE = 1000
+const EXPORT_PAGE_SIZE = 250
 const SAMPLE_FETCH_CHUNK_SIZE = 250
 const SAMPLE_ID_SEARCH_CHUNK_SIZE = 75
 const SAMPLE_ID_SEARCH_LIMIT = 500
@@ -295,42 +298,52 @@ export async function fetchReviewItemsBySampleIds(
   }
 }
 
+// Older installations do not have the optional admin approval columns.
+let hasApprovalColumns = true
 
-export async function fetchReviewSamplesByIds(sampleIds: string[]): Promise<ReviewSample[]> {
+export async function fetchReviewSamplesByIds(sampleIds: string[]): Promise<ReviewSampleSummary[]> {
   const uniqueSampleIds = Array.from(new Set(sampleIds)).filter(Boolean)
-  if (uniqueSampleIds.length === 0) return []
-
-  const rows: ReviewSample[] = []
+  const rows: ReviewSampleSummary[] = []
 
   for (let from = 0; from < uniqueSampleIds.length; from += SAMPLE_FETCH_CHUNK_SIZE) {
     const chunk = uniqueSampleIds.slice(from, from + SAMPLE_FETCH_CHUNK_SIZE)
+    if (hasApprovalColumns) {
+      const { data, error } = await supabase
+        .from('review_samples')
+        .select('id,locked_by,locked_until,admin_approved_at,admin_approval_exported_at')
+        .in('id', chunk)
+      if (!error) {
+        rows.push(...data)
+        continue
+      }
+      if (error.code !== '42703') throw error
+      hasApprovalColumns = false
+    }
     const { data, error } = await supabase
       .from('review_samples')
-      .select('*')
+      .select('id,locked_by,locked_until')
       .in('id', chunk)
-
     if (error) throw error
-    rows.push(...(data as ReviewSample[]))
+    rows.push(...data.map((row) => ({
+      ...row, admin_approved_at: null, admin_approval_exported_at: null,
+    })))
   }
-
   return rows
 }
 
-export async function getReviewBundle(sampleId: string): Promise<ReviewBundle> {
-  const [{ data: sample, error: sampleError }, { data: items, error: itemsError }] =
-    await Promise.all([
-      supabase.from('review_samples').select('*').eq('id', sampleId).single(),
-      supabase
-        .from('review_items')
-        .select('*')
-        .eq('sample_row_id', sampleId)
-        .order('audit_record_id', { ascending: true }),
-    ])
+async function loadReviewBundle(sampleId: string, acquire: boolean, ttlSeconds = 120): Promise<ReviewBundle> {
+  const { data, error } = await supabase.rpc('review_sample_detail', {
+    p_sample_id: sampleId,
+    p_acquire: acquire,
+    p_ttl_seconds: ttlSeconds,
+  })
+  if (error) throw error
+  if (!data?.sample || !Array.isArray(data.items)) throw new Error('Invalid review bundle.')
+  return data
+}
 
-  if (sampleError) throw sampleError
-  if (itemsError) throw itemsError
-
-  return { sample, items }
+export function getReviewBundle(sampleId: string): Promise<ReviewBundle> {
+  return loadReviewBundle(sampleId, false)
 }
 
 export async function renewSampleLock(sample: ReviewSample, ttlSeconds: number): Promise<string> {
@@ -344,19 +357,8 @@ export async function renewSampleLock(sample: ReviewSample, ttlSeconds: number):
   return data
 }
 
-export async function openSample(sampleId: string, ttlSeconds = 120): Promise<ReviewBundle> {
-  const { data, error } = await supabase.rpc('open_sample', {
-    p_sample_id: sampleId,
-    p_ttl_seconds: ttlSeconds,
-  })
-
-  if (error) throw error
-  if (!data) throw new Error('No review bundle returned for sample.')
-
-  return {
-    sample: data.sample,
-    items: data.items ?? [],
-  }
+export function openSample(sampleId: string, ttlSeconds = 120): Promise<ReviewBundle> {
+  return loadReviewBundle(sampleId, true, ttlSeconds)
 }
 
 export async function releaseSampleLock(sampleId: string): Promise<void> {
@@ -488,22 +490,33 @@ export async function updateReviewSampleMask(args: {
 }
 
 export async function exportReviewedDataset(dataset: Dataset): Promise<JsonRecord[]> {
-  // Paginate to avoid the default PostgREST 1000-row cap
-  const rows: ReviewSample[] = []
-  let from = 0
-  while (true) {
-    const { data, error } = await supabase
-      .from('review_samples')
-      .select('*')
-      .eq('dataset_id', dataset.id)
-      .order('sample_index', { ascending: true })
-      .range(from, from + SAMPLE_EXPORT_PAGE_SIZE - 1)
+  type ExportSample = Pick<ReviewSample,
+    'sample_index' | 'sample_key' | 'language' | 'current_source_text' | 'current_privacy_mask' | 'raw_output'
+  >
+  const { data: head, count, error } = await supabase
+    .from('review_samples')
+    .select('sample_index', { count: 'exact' })
+    .eq('dataset_id', dataset.id)
+    .order('sample_index', { ascending: false })
+    .limit(1)
+  if (error) throw error
 
-    if (error) throw error
-    rows.push(...(data as ReviewSample[]))
-    if (data.length < SAMPLE_EXPORT_PAGE_SIZE) break
-    from += SAMPLE_EXPORT_PAGE_SIZE
-  }
+  const rows = await collectExportRows<ExportSample>(
+    count, head[0]?.sample_index, (row) => row.sample_index,
+    async (after, upper) => {
+      let query = supabase
+        .from('review_samples')
+        .select('sample_index,sample_key,language,current_source_text,current_privacy_mask,raw_output')
+        .eq('dataset_id', dataset.id)
+        .lte('sample_index', upper)
+        .order('sample_index', { ascending: true })
+        .limit(EXPORT_PAGE_SIZE)
+      if (after != null) query = query.gt('sample_index', after)
+      const { data, error } = await query
+      if (error) throw error
+      return data
+    },
+  )
 
   return rows.map((sample) => ({
     ...(isJsonRecord(sample.raw_output) ? sample.raw_output : {}),
@@ -540,6 +553,9 @@ function parseReviewedDatasetPartitionExport(
 
   const rawSamples = data.samples
   const samples = Array.isArray(rawSamples) ? rawSamples.filter(isJsonRecord) : []
+  if (data.sample_count != null && Number(data.sample_count) !== samples.length) {
+    throw new Error('Export incomplete. Sample count does not match the export batch.')
+  }
   const rawPartition = data.partition
   const partition: ReviewedDatasetExportPartition =
     rawPartition === 'approved' || rawPartition === 'remaining' ? rawPartition : fallbackPartition
@@ -548,10 +564,7 @@ function parseReviewedDatasetPartitionExport(
     partition,
     batchId: typeof data.batch_id === 'string' ? data.batch_id : null,
     exportedAt: typeof data.exported_at === 'string' ? data.exported_at : null,
-    sampleCount:
-      typeof data.sample_count === 'number'
-        ? data.sample_count
-        : Number(data.sample_count) || samples.length,
+    sampleCount: samples.length,
     samples,
   }
 }
@@ -581,13 +594,30 @@ export async function getLatestApprovedExportBatch(
 }
 
 export async function exportReviewAudit(dataset: Dataset): Promise<ReviewAuditExport> {
-  const { data: auditEvents, error } = await supabase
+  const { data: head, count, error } = await supabase
     .from('audit_events')
-    .select('*')
+    .select('id', { count: 'exact' })
     .eq('dataset_id', dataset.id)
-    .order('created_at', { ascending: true })
-
+    .order('id', { ascending: false })
+    .limit(1)
   if (error) throw error
+
+  const auditEvents = await collectExportRows<AuditEvent>(
+    count, head[0]?.id, (row) => row.id,
+    async (after, upper) => {
+      let query = supabase
+        .from('audit_events')
+        .select('*')
+        .eq('dataset_id', dataset.id)
+        .lte('id', upper)
+        .order('id', { ascending: true })
+        .limit(EXPORT_PAGE_SIZE)
+      if (after != null) query = query.gt('id', after)
+      const { data, error } = await query
+      if (error) throw error
+      return data
+    },
+  )
 
   return {
     exported_at: new Date().toISOString(),
