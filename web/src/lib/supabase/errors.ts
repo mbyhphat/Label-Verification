@@ -19,6 +19,8 @@ const errorHints: Record<string, string> = {
     'Dataset đã tồn tại nhưng samples.json đã thay đổi.',
   chunk_offset_mismatch:
     'Import samples bị gián đoạn giữa chừng. Xóa dataset rồi import lại.',
+  invalid_privacy_mask:
+    'Vị trí hoặc nội dung tag không khớp với văn bản. Hãy kiểm tra lại trong editor.',
   invalid_review_row:
     'Có audit row thiếu value hoặc sample_index không hợp lệ. Deploy lại Edge Function mới nhất hoặc sửa audit.json.',
   invalid_review_rows:

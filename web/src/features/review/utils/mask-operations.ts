@@ -1,93 +1,66 @@
 import type { PrivacyMaskEntry, ReviewItem } from '@/types/domain'
 
-function hasMatchingPosition(mask: PrivacyMaskEntry, item: ReviewItem) {
-  if (item.start_offset == null || item.end_offset == null) return false
-  return mask.start === item.start_offset && mask.end === item.end_offset
+// Offsets are half-open UTF-16 positions, as in String.slice and the editor.
+export function resolveRange(text: string, value?: string, start?: number | null, end?: number | null) {
+  if (start == null && end == null && value) {
+    const index = text.indexOf(value)
+    if (index !== -1 && index === text.lastIndexOf(value)) {
+      return { start: index, end: index + value.length }
+    }
+  }
+  if (
+    start == null || end == null || !Number.isInteger(start) || !Number.isInteger(end) ||
+    start < 0 || start >= end || end > text.length ||
+    (value != null && text.slice(start, end) !== value) ||
+    /[\uDC00-\uDFFF]/.test(text[start]) || /[\uDC00-\uDFFF]/.test(text[end] ?? '')
+  ) return null
+  return { start, end }
 }
 
-function hasMatchingValue(mask: PrivacyMaskEntry, item: ReviewItem) {
-  return Boolean(item.value && mask.value === item.value)
+export function reviewRange(text: string, item: ReviewItem) {
+  if (item.needs_reanchor || !item.value) return null
+  return resolveRange(text, item.value, item.start_offset, item.end_offset)
 }
 
-export function removeMaskEntry(mask: PrivacyMaskEntry[], item: ReviewItem): PrivacyMaskEntry[] {
-  return mask.filter(
-    (entry) => !hasMatchingPosition(entry, item) && !hasMatchingValue(entry, item),
-  )
-}
-
-export function replaceMaskLabel(
+export function editSpan(
+  text: string,
   mask: PrivacyMaskEntry[],
   item: ReviewItem,
-  nextLabel: string,
-): PrivacyMaskEntry[] {
-  let changed = false
-
-  const nextMask = mask.map((entry) => {
-    if (hasMatchingPosition(entry, item) || hasMatchingValue(entry, item)) {
-      changed = true
-      return { ...entry, label: nextLabel }
+  change: { kind: 'remove' } | { kind: 'label'; label: string } | { kind: 'replace'; value: string },
+) {
+  const error = new Error('Cannot identify the exact span. Select it manually in the mask editor.')
+  const range = reviewRange(text, item)
+  if (!range) throw error
+  const { start, end } = range
+  let target = -1
+  const entries = mask.map((entry, index) => {
+    const span = resolveRange(text, entry.value, entry.start, entry.end)
+    if (!span) throw error
+    if (span.start < end && start < span.end) {
+      if (target !== -1 || start !== span.start || end !== span.end) throw error
+      target = index
     }
-    return entry
+    return { ...entry, ...span, value: text.slice(span.start, span.end) }
   })
 
-  if (changed) return nextMask
-
-  return [
-    ...nextMask,
-    {
-      value: item.value,
-      label: nextLabel,
-      start: item.start_offset ?? undefined,
-      end: item.end_offset ?? undefined,
-    },
-  ]
-}
-
-export function replaceSourceText(
-  sourceText: string,
-  item: ReviewItem,
-  replacement: string,
-): string {
-  if (item.start_offset == null || item.end_offset == null) {
-    return sourceText.replace(item.value, replacement)
+  if (change.kind === 'label') {
+    if (target === -1) entries.push({ start, end, label: change.label, value: item.value })
+    else entries[target].label = change.label
+    return { sourceText: text, privacyMask: entries }
+  }
+  if (target === -1) throw error
+  if (change.kind === 'remove') {
+    entries.splice(target, 1)
+    return { sourceText: text, privacyMask: entries }
   }
 
-  return [
-    sourceText.slice(0, item.start_offset),
-    replacement,
-    sourceText.slice(item.end_offset),
-  ].join('')
-}
-
-/**
- * For UNREALISTIC_VALUE + accept: updates the matched mask entry's value/end offset
- * and shifts all subsequent entries to account for the change in text length.
- */
-export function updateMaskAfterValueReplacement(
-  mask: PrivacyMaskEntry[],
-  item: ReviewItem,
-  replacement: string,
-): PrivacyMaskEntry[] {
-  if (item.start_offset == null || item.end_offset == null) return mask
-
-  const start = item.start_offset
-  const end = item.end_offset
-  const delta = replacement.length - (end - start)
-
-  let matched = false
-
-  return mask.map((entry) => {
-    if (!matched && hasMatchingPosition(entry, item)) {
-      matched = true
-      return { ...entry, value: replacement, end: start + replacement.length }
-    }
-    if (entry.start != null && entry.start > start) {
-      return {
-        ...entry,
-        start: (entry.start as number) + delta,
-        end: entry.end != null ? (entry.end as number) + delta : entry.end,
-      }
-    }
-    return entry
-  })
+  const delta = change.value.length - (end - start)
+  return {
+    sourceText: text.slice(0, start) + change.value + text.slice(end),
+    privacyMask: entries.map((entry, index) => {
+      if (index === target) return { ...entry, value: change.value, end: end + delta }
+      if (entry.start < end) return entry
+      return { ...entry, start: entry.start + delta, end: entry.end + delta }
+    }),
+  }
 }

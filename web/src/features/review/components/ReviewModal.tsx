@@ -88,6 +88,9 @@ interface ReviewModalProps {
   acquiringLock: boolean
   currentUserId: string
   labelOptions: string[]
+  labelStatus: 'loading' | 'error' | 'ready'
+  onRetryLabels: () => void
+  notice: string
   readOnly?: boolean
   canAdminApprove?: boolean
   approvalSaving?: boolean
@@ -121,6 +124,9 @@ export function ReviewModal({
   acquiringLock,
   currentUserId,
   labelOptions,
+  labelStatus,
+  onRetryLabels,
+  notice,
   readOnly = false,
   canAdminApprove = false,
   approvalSaving = false,
@@ -150,7 +156,8 @@ export function ReviewModal({
     pendingDecision && pendingDecision.itemId === currentItemId ? pendingDecision : null
   const hasLock = isOwnLock(sample, currentUserId)
   const isBusy = saving || acquiringLock || deletingSample
-  const canAct = !readOnly && hasLock && !isBusy
+  const needsConfig = item?.verdict === 'WRONG_LABEL' && labelStatus !== 'ready'
+  const canAct = !readOnly && hasLock && !isBusy && sample?.id === item?.sample_row_id
   const canShowAdminApproval =
     canAdminApprove && sample != null && item != null && sample.id === item.sample_row_id
   const canShowDeleteSample =
@@ -217,7 +224,7 @@ export function ReviewModal({
           return
 
         case 'Enter':
-          if (readOnly) return
+          if (readOnly || needsConfig || showMaskEditor) return
           if (item && sample) {
             e.preventDefault()
             setShowSubDialog(false)
@@ -230,7 +237,7 @@ export function ReviewModal({
           return
 
         case 'Backspace':
-          if (readOnly) return
+          if (readOnly || showMaskEditor) return
           if (item && sample) {
             e.preventDefault()
             if (item.verdict === 'UNREALISTIC_VALUE' || item.verdict === 'WRONG_LABEL') {
@@ -251,13 +258,14 @@ export function ReviewModal({
 
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [canAct, isBusy, item, sample, readOnly, reviewerNote, saving, acquiringLock, onClose, onNext, onPrev, onSubmit])
+  }, [canAct, needsConfig, showMaskEditor, isBusy, item, sample, readOnly, reviewerNote, saving, acquiringLock, onClose, onNext, onPrev, onSubmit])
 
   // Auto-fire a queued decision as soon as the lock is acquired and canAct flips true.
   // Guard on itemId so a pending decision queued for item N is never fired on item N+1
   // in case the effect runs before the item-change clear-effect above has committed.
   useEffect(() => {
     if (!canAct || !pendingDecisionForItem || !item || !sample) return undefined
+    if (needsConfig && pendingDecisionForItem.decision === 'accept') return undefined
 
     const { decision, note, itemId } = pendingDecisionForItem
     const frame = window.requestAnimationFrame(() => {
@@ -267,7 +275,7 @@ export function ReviewModal({
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [canAct, pendingDecisionForItem, item, sample, onSubmit])
+  }, [canAct, needsConfig, pendingDecisionForItem, item, sample, onSubmit])
 
   const verdictStyle = item ? VERDICT_STYLE[item.verdict as keyof typeof VERDICT_STYLE] : null
   const VerdictIcon = verdictStyle?.Icon ?? null
@@ -401,7 +409,7 @@ export function ReviewModal({
           {/* ── Body ── */}
           {!item ? (
           <div className="py-12 text-center" style={{ color: '#f87171' }}>
-            <p className="text-sm mb-3">Failed to load item</p>
+            <p className="text-sm mb-3">{notice || 'Failed to load item'}</p>
             <button
               type="button"
               onClick={onClose}
@@ -413,6 +421,22 @@ export function ReviewModal({
           </div>
         ) : (
           <>
+            {notice && <p role="status" className="mb-3 text-sm text-amber-200">{notice}</p>}
+            {item.needs_reanchor && item.status === 'pending' && (
+              <p role="alert" className="mb-3 text-sm text-amber-200">
+                The original span changed. Check the text in the mask editor before reviewing.
+              </p>
+            )}
+            {!readOnly && needsConfig && (
+              <div role="status" className="mb-3 flex items-center gap-3 text-sm text-amber-200">
+                {labelStatus === 'loading' ? 'Loading project labels…' : (
+                  <>
+                    Could not load project labels. Accept is disabled.
+                    <button type="button" className="underline" onClick={onRetryLabels}>Retry</button>
+                  </>
+                )}
+              </div>
+            )}
             {showDeleteConfirm ? (
               <div
                 className="mb-5 rounded-lg border px-5 py-4"
@@ -716,7 +740,7 @@ export function ReviewModal({
                               // truly disable only when saving (mid-submit) or genuinely unactionable.
                               const acceptQueued =
                                 pendingDecisionForItem?.decision === 'accept'
-                              const acceptClickable = canAct || (acquiringLock && !saving)
+                              const acceptClickable = !needsConfig && (canAct || (acquiringLock && !saving))
                               return (
                                 <button
                                   type="button"

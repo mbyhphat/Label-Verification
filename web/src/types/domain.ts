@@ -110,6 +110,7 @@ export type ReviewItem = {
   entity_type: string
   audit_record_id: number | null
   value: string
+  needs_reanchor?: boolean
   start_offset: number | null
   end_offset: number | null
   verdict: 'CORRECT' | 'WRONG_LABEL' | 'UNREALISTIC_VALUE'

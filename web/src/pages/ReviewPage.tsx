@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, Hash, RefreshCw, Searc
 import { AppHeader } from '@/components/AppHeader'
 import { Button } from '@/components/ui/button'
 import { getProjectPiiConfig } from '@/features/admin/api/pii-config.api'
+import { isProjectLabelList } from '@/features/review/utils/review.service'
 import { openSample } from '@/features/review/api/review.api'
 import { DatasetSidebar } from '@/features/review/components/DatasetSidebar'
 import { ExportButton } from '@/features/review/components/ExportButton'
@@ -42,9 +43,6 @@ const REVIEW_VIEW_MODES = [
   { value: 'labeled', label: 'Labeled' },
 ] as const
 
-const projectLabelCache = new Map<string, string[]>()
-const projectLabelRequests = new Map<string, Promise<string[]>>()
-
 function isActionableReviewItem(item: ReviewItem, submittedItemIds: Set<string>): boolean {
   return item.status === 'pending' && item.decision == null && !submittedItemIds.has(item.id)
 }
@@ -63,36 +61,6 @@ function findNextActionableItem(
       (item) => item.id !== currentItemId && isActionableReviewItem(item, submittedItemIds),
     ) ?? null
   )
-}
-
-async function loadCachedProjectLabels(projectId: string, forceRefresh = false): Promise<string[]> {
-  if (!forceRefresh) {
-    const cached = projectLabelCache.get(projectId)
-    if (cached) return cached
-
-    const pending = projectLabelRequests.get(projectId)
-    if (pending) return pending
-  }
-
-  const request = getProjectPiiConfig(projectId)
-    .then((config) => {
-      const labels = config.required_entity_types
-      projectLabelCache.set(projectId, labels)
-      return labels
-    })
-    .catch(() => {
-      projectLabelCache.set(projectId, [])
-      return []
-    })
-
-  projectLabelRequests.set(projectId, request)
-  void request.finally(() => {
-    if (projectLabelRequests.get(projectId) === request) {
-      projectLabelRequests.delete(projectId)
-    }
-  })
-
-  return request
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -168,40 +136,30 @@ export function ReviewPage({
   const [deletingSampleId, setDeletingSampleId] = useState<string | null>(null)
   const [configuredEntityTypes, setConfiguredEntityTypes] = useState<{
     projectId: string
-    labels: string[]
+    labels: string[] | null
   } | null>(null)
+  const [labelAttempt, setLabelAttempt] = useState(0)
   const activeProjectId = activeDataset?.project_id ?? null
   const canAdminActiveDataset = activeDataset ? adminProjectIds.has(activeDataset.project_id) : false
 
-  const loadProjectLabels = useCallback(async (projectId: string, forceRefresh = false) => {
-    const labels = await loadCachedProjectLabels(projectId, forceRefresh)
-    setConfiguredEntityTypes((current) =>
-      current?.projectId === projectId && current.labels === labels
-        ? current
-        : { projectId, labels },
-    )
-  }, [])
-
   useEffect(() => {
+    if (!activeProjectId) return
     let cancelled = false
     const projectId = activeProjectId
-
-    async function loadCurrentProjectLabels(projectId: string) {
-      const labels = await loadCachedProjectLabels(projectId)
-      if (!cancelled) {
-        setConfiguredEntityTypes({
-          projectId,
-          labels,
-        })
-      }
-    }
-
-    if (projectId) void loadCurrentProjectLabels(projectId)
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeProjectId])
+    void getProjectPiiConfig(projectId)
+      .then((config) => {
+        if (cancelled) return
+        const labels = config.required_entity_types
+        if (config.project_id !== projectId || !isProjectLabelList(labels)) {
+          throw new Error('Invalid PII config')
+        }
+        setConfiguredEntityTypes({ projectId, labels })
+      })
+      .catch(() => {
+        if (!cancelled) setConfiguredEntityTypes({ projectId, labels: null })
+      })
+    return () => { cancelled = true }
+  }, [activeProjectId, labelAttempt])
 
   // ── Derived state ──────────────────────────────────────────────
   const filteredItems = items
@@ -245,11 +203,9 @@ export function ReviewPage({
         ? 'Updated just now'
         : ''
 
-  const projectLabelOptions = useMemo(() => {
-    return configuredEntityTypes && configuredEntityTypes.projectId === activeProjectId
-      ? configuredEntityTypes.labels
-      : []
-  }, [activeProjectId, configuredEntityTypes])
+  const projectLabelOptions = configuredEntityTypes?.projectId === activeProjectId
+    ? configuredEntityTypes.labels
+    : undefined
 
   const labelOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -260,7 +216,7 @@ export function ReviewPage({
       labels.push(label)
     }
 
-    for (const label of projectLabelOptions) addLabel(label)
+    for (const label of projectLabelOptions ?? []) addLabel(label)
     for (const label of entityTypes) addLabel(label)
     for (const entry of activeSample?.current_privacy_mask ?? []) {
       addLabel(entry.label)
@@ -278,22 +234,17 @@ export function ReviewPage({
     async (
       item: ReviewItem,
       prefetchedBundle?: ReviewBundle,
-      forceAcquireLock = false,
     ) => {
       setModalItemId(item.id)
       const cachedSample = samplesById.get(item.sample_row_id)
       const sampleAlreadyApproved =
         cachedSample?.admin_approved_at != null || prefetchedBundle?.sample.admin_approved_at != null
 
-      await Promise.all([
-        openItem(item, prefetchedBundle, {
-          forceAcquireLock,
-          readOnly: viewMode === 'labeled' || sampleAlreadyApproved,
-        }),
-        activeProjectId ? loadProjectLabels(activeProjectId) : Promise.resolve(),
-      ])
+      await openItem(item, prefetchedBundle, {
+        readOnly: viewMode === 'labeled' || sampleAlreadyApproved,
+      })
     },
-    [activeProjectId, loadProjectLabels, openItem, samplesById, viewMode],
+    [openItem, samplesById, viewMode],
   )
 
   const handleOpenItem = useCallback(
@@ -409,6 +360,7 @@ export function ReviewPage({
       if (
         decisionInFlightItemIdRef.current !== null ||
         viewMode === 'labeled' ||
+        (decision === 'accept' && item.verdict === 'WRONG_LABEL' && !projectLabelOptions) ||
         sample.admin_approved_at != null
       ) {
         return
@@ -435,7 +387,7 @@ export function ReviewPage({
           sample,
           decision,
           reviewerNote,
-          projectLabelOptions,
+          projectLabelOptions ?? undefined,
         )
 
         if (!submitted) {
@@ -467,11 +419,7 @@ export function ReviewPage({
               if (bundle) void releaseLock(bundle.sample.id).catch(() => {})
             })
           }
-          await navigateToItem(
-            nextItem,
-            prefetchedBundle ?? undefined,
-            nextItem.sample_row_id === sample.id,
-          )
+          await navigateToItem(nextItem, prefetchedBundle ?? undefined)
         } else {
           void prefetchedBundlePromise.then((bundle) => {
             if (bundle) void releaseLock(bundle.sample.id).catch(() => {})
@@ -831,6 +779,12 @@ export function ReviewPage({
           acquiringLock={acquiringLock}
           currentUserId={session.user.id}
           labelOptions={labelOptions}
+          labelStatus={projectLabelOptions === undefined ? 'loading' : projectLabelOptions === null ? 'error' : 'ready'}
+          onRetryLabels={() => {
+            setConfiguredEntityTypes(null)
+            setLabelAttempt((attempt) => attempt + 1)
+          }}
+          notice={notice}
           readOnly={modalReadOnly}
           canAdminApprove={canAdminActiveDataset}
           approvalSaving={approvalSavingSampleId === activeSample?.id}

@@ -62,7 +62,11 @@ export function ReviewDetailPanel({
 
   const preview = useMemo(() => {
     if (!sample || !item) return null
-    return buildDecisionPreview(sample, item, decision)
+    try {
+      return buildDecisionPreview(sample, item, decision)
+    } catch {
+      return null
+    }
   }, [decision, item, sample])
 
   const highlightedSource = useMemo(() => {
@@ -91,7 +95,7 @@ export function ReviewDetailPanel({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!item || !sample) return
+    if (!item || !sample || !preview) return
     await onSubmitDecision(item, sample, decision, reviewerNote)
     setReviewerNote('')
   }
@@ -202,7 +206,7 @@ export function ReviewDetailPanel({
             >
               Release
             </Button>
-            <Button type="submit" size="sm" className="flex-1" disabled={!hasLock || saving}>
+            <Button type="submit" size="sm" className="flex-1" disabled={!hasLock || saving || !preview}>
               {saving ? 'Saving…' : 'Submit'}
             </Button>
           </div>

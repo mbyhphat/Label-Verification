@@ -1,4 +1,5 @@
 import type { PrivacyMaskEntry, ReviewItem } from '@/types/domain'
+import { resolveRange, reviewRange } from './mask-operations.ts'
 
 const HIGHLIGHT_SELECTOR = '[data-review-highlight="true"]'
 
@@ -24,79 +25,12 @@ function escapeAttribute(str: string): string {
   return escapeHtml(str).replace(/'/g, '&#39;')
 }
 
-function isValidRange(sourceText: string, start: number | undefined, end: number | undefined) {
-  return (
-    start != null &&
-    end != null &&
-    Number.isInteger(start) &&
-    Number.isInteger(end) &&
-    start >= 0 &&
-    end > start &&
-    end <= sourceText.length
-  )
-}
-
 function rangesOverlap(a: HighlightRange, b: HighlightRange): boolean {
   return a.start < b.end && b.start < a.end
 }
 
 function overlapsAny(range: HighlightRange, ranges: HighlightRange[]): boolean {
   return ranges.some((existing) => rangesOverlap(range, existing))
-}
-
-function findHighlightRange(
-  sourceText: string,
-  item: ReviewItem,
-): HighlightRange | null {
-  const { start_offset: start, end_offset: end, value } = item
-
-  if (isValidRange(sourceText, start ?? undefined, end ?? undefined)) {
-    return { start: start as number, end: end as number }
-  }
-
-  if (!value) return null
-
-  const idx = sourceText.indexOf(value)
-  if (idx === -1) return null
-
-  return { start: idx, end: idx + value.length }
-}
-
-function findValueRange(
-  sourceText: string,
-  value: string | undefined,
-  occupiedRanges: HighlightRange[],
-): HighlightRange | null {
-  if (!value) return null
-
-  let searchFrom = 0
-  while (searchFrom < sourceText.length) {
-    const idx = sourceText.indexOf(value, searchFrom)
-    if (idx === -1) return null
-
-    const range = { start: idx, end: idx + value.length }
-    if (!overlapsAny(range, occupiedRanges)) return range
-
-    searchFrom = idx + Math.max(value.length, 1)
-  }
-
-  return null
-}
-
-function findMaskRange(
-  sourceText: string,
-  entry: PrivacyMaskEntry,
-  occupiedRanges: HighlightRange[],
-): HighlightRange | null {
-  if (isValidRange(sourceText, entry.start, entry.end)) {
-    const range = { start: entry.start as number, end: entry.end as number }
-    const valueMatches = !entry.value || sourceText.slice(range.start, range.end) === entry.value
-
-    if (overlapsAny(range, occupiedRanges)) return null
-    if (valueMatches) return range
-  }
-
-  return findValueRange(sourceText, entry.value, occupiedRanges)
 }
 
 function renderMarkedText(sourceText: string, segment: HighlightSegment): string {
@@ -123,7 +57,7 @@ function buildHighlightSegments(
 ): HighlightSegment[] {
   const segments: HighlightSegment[] = []
   const occupiedRanges: HighlightRange[] = []
-  const targetRange = findHighlightRange(sourceText, item)
+  const targetRange = reviewRange(sourceText, item)
 
   if (targetRange) {
     segments.push({
@@ -137,8 +71,8 @@ function buildHighlightSegments(
   for (const entry of privacyMask) {
     if (!entry.label) continue
 
-    const range = findMaskRange(sourceText, entry, occupiedRanges)
-    if (!range) continue
+    const range = resolveRange(sourceText, entry.value, entry.start, entry.end)
+    if (!range || overlapsAny(range, occupiedRanges)) continue
 
     segments.push({
       ...range,

@@ -89,9 +89,10 @@ class SupabaseRestClient:
 
         headers = {
             "apikey": self.service_key,
-            "Authorization": f"Bearer {self.service_key}",
             "Accept": "application/json",
         }
+        if not self.service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_key}"
         if prefer:
             headers["Prefer"] = prefer
 
@@ -173,8 +174,8 @@ def main() -> int:
         supabase_url = args.supabase_url or os.getenv("SUPABASE_URL")
         service_key = (
             args.service_role_key
-            or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
             or os.getenv("SUPABASE_SECRET_KEY")
+            or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
         )
         if not supabase_url:
             raise ImportErrorWithHint("Missing --supabase-url or SUPABASE_URL")
@@ -255,7 +256,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--project-slug", default="pii-verification", help="Project slug to look up when project id is not provided.")
     parser.add_argument("--created-by", help="Optional Supabase Auth user UUID stored on datasets.created_by.")
     parser.add_argument("--supabase-url", help="Defaults to SUPABASE_URL.")
-    parser.add_argument("--service-role-key", help="Defaults to SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY.")
+    parser.add_argument("--service-role-key", help="Defaults to SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY.")
     parser.add_argument("--env-file", type=Path, help="Optional dotenv-style file to load before env lookup.")
     parser.add_argument("--batch-size", type=int, default=500)
     parser.add_argument("--replace", action="store_true", help="Delete existing review items for this entity type before importing into the shared source dataset.")

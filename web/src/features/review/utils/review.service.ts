@@ -4,12 +4,7 @@ import type {
   ReviewItem,
   ReviewSample,
 } from '@/types/domain'
-import {
-  removeMaskEntry,
-  replaceMaskLabel,
-  replaceSourceText,
-  updateMaskAfterValueReplacement,
-} from './mask-operations'
+import { editSpan } from './mask-operations.ts'
 
 export type DecisionPreview = {
   decision: ReviewDecision
@@ -21,6 +16,11 @@ type DecisionPreviewOptions = {
   projectLabels?: string[]
 }
 
+export function isProjectLabelList(labels: unknown): labels is string[] {
+  return Array.isArray(labels) && labels.length > 0 &&
+    labels.every((label) => typeof label === 'string' && /^[A-Z0-9_]+$/.test(label))
+}
+
 function getAllowedProjectLabel(
   label: string | null | undefined,
   projectLabels: string[],
@@ -30,98 +30,32 @@ function getAllowedProjectLabel(
   return projectLabels.includes(normalizedLabel) ? normalizedLabel : null
 }
 
-/**
- * Computes the new source_text and privacy_mask that should be persisted for
- * a given (verdict × decision) combination, mirroring the logic in viewer.html.
- *
- * Truth table (matches viewer.html handleDecision):
- *   CORRECT       + accept      → no-op
- *   CORRECT       + deny        → removeMaskEntry
- *   WRONG_LABEL   + accept      → relabel to suggested label if it is project-allowed;
- *                                  otherwise removeMaskEntry
- *   WRONG_LABEL   + deny        → no-op            (disagree: keep label as-is)
- *   WRONG_LABEL   + deny_remove → removeMaskEntry  (value is not PII)
- *   UNREALISTIC   + accept      → replaceSourceText + updateMaskAfterValueReplacement
- *   UNREALISTIC   + deny_keep   → no-op
- *   UNREALISTIC   + deny_remove → removeMaskEntry
- */
+// Explicit removal is independent of the project config. Only accepting
+// WRONG_LABEL uses the project's allowed labels to choose relabel vs removal.
 export function buildDecisionPreview(
   sample: ReviewSample,
   item: ReviewItem,
   decision: ReviewDecision,
   options: DecisionPreviewOptions = {},
 ): DecisionPreview {
-  const projectLabels = options.projectLabels ?? []
-  const suggestedLabel = getAllowedProjectLabel(item.suggested_label, projectLabels)
+  const text = sample.current_source_text
+  const mask = sample.current_privacy_mask
+  const unchanged = { decision, sourceText: text, privacyMask: mask }
 
-  const noOp: DecisionPreview = {
-    decision,
-    sourceText: sample.current_source_text,
-    privacyMask: sample.current_privacy_mask,
-  }
-
-  if (item.verdict === 'CORRECT') {
-    if (decision === 'accept') return noOp
-    // deny → remove label (reviewer disagrees with AI's "correct" verdict)
-    return {
-      decision,
-      sourceText: sample.current_source_text,
-      privacyMask: removeMaskEntry(sample.current_privacy_mask, item),
+  if (item.verdict === 'WRONG_LABEL' && decision === 'accept') {
+    if (!isProjectLabelList(options.projectLabels)) {
+      throw new Error('Load the project PII config before accepting.')
     }
+    const label = getAllowedProjectLabel(item.suggested_label, options.projectLabels)
+    return { decision, ...editSpan(text, mask, item, label ? { kind: 'label', label } : { kind: 'remove' }) }
   }
-
-  if (item.verdict === 'WRONG_LABEL') {
-    if (decision === 'accept') {
-      if (suggestedLabel) {
-        return {
-          decision,
-          sourceText: sample.current_source_text,
-          privacyMask: replaceMaskLabel(sample.current_privacy_mask, item, suggestedLabel),
-        }
-      }
-
-      // Agree the current label is wrong, but no project-allowed replacement exists.
-      return {
-        decision,
-        sourceText: sample.current_source_text,
-        privacyMask: removeMaskEntry(sample.current_privacy_mask, item),
-      }
-    }
-    if (decision === 'deny_remove') {
-      return {
-        decision,
-        sourceText: sample.current_source_text,
-        privacyMask: removeMaskEntry(sample.current_privacy_mask, item),
-      }
-    }
-    // deny / deny_keep → keep the current PII span as-is.
-    return noOp
+  if (item.verdict === 'UNREALISTIC_VALUE' && decision === 'accept' && item.replacement_value) {
+    return { decision, ...editSpan(text, mask, item, { kind: 'replace', value: item.replacement_value }) }
   }
-
-  // UNREALISTIC_VALUE
-  if (decision === 'accept') {
-    if (!item.replacement_value) return noOp
-    return {
-      decision,
-      sourceText: replaceSourceText(sample.current_source_text, item, item.replacement_value),
-      privacyMask: updateMaskAfterValueReplacement(
-        sample.current_privacy_mask,
-        item,
-        item.replacement_value,
-      ),
-    }
+  if (decision === 'deny_remove' || (item.verdict === 'CORRECT' && decision === 'deny')) {
+    return { decision, ...editSpan(text, mask, item, { kind: 'remove' }) }
   }
-
-  if (decision === 'deny_remove') {
-    return {
-      decision,
-      sourceText: sample.current_source_text,
-      privacyMask: removeMaskEntry(sample.current_privacy_mask, item),
-    }
-  }
-
-  // deny_keep or deny → keep as-is
-  return noOp
+  return unchanged
 }
 
 export function recommendedDecision(
@@ -130,6 +64,7 @@ export function recommendedDecision(
 ): ReviewDecision {
   if (item.verdict === 'CORRECT') return 'accept'
   if (item.verdict === 'WRONG_LABEL') {
+    if (!isProjectLabelList(projectLabels)) return 'deny'
     return getAllowedProjectLabel(item.suggested_label, projectLabels) ? 'accept' : 'deny_remove'
   }
   return 'deny_remove'

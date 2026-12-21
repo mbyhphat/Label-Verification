@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { FileJson2, MousePointer2, Pencil, Save, Scissors, Tag, Trash2, X } from 'lucide-react'
 import type { PrivacyMaskEntry, ReviewSample } from '@/types/domain'
+import { resolveRange } from '../utils/mask-operations'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -209,14 +210,7 @@ function rangesOverlap(a: TextRange, b: TextRange): boolean {
 }
 
 function getEntryRange(sourceText: string, entry: PrivacyMaskEntry): TextRange | null {
-  if (isValidRange(sourceText, entry.start, entry.end)) {
-    return { start: entry.start, end: entry.end as number }
-  }
-
-  if (!entry.value) return null
-  const idx = sourceText.indexOf(entry.value)
-  if (idx === -1) return null
-  return { start: idx, end: idx + entry.value.length }
+  return resolveRange(sourceText, entry.value, entry.start, entry.end)
 }
 
 function buildSegments(sourceText: string, mask: PrivacyMaskEntry[]): MaskSegment[] {
@@ -234,14 +228,9 @@ function buildSegments(sourceText: string, mask: PrivacyMaskEntry[]): MaskSegmen
 }
 
 function normalizeEntry(sourceText: string, entry: PrivacyMaskEntry): PrivacyMaskEntry {
-  if (!isValidRange(sourceText, entry.start, entry.end)) return entry
-
-  return {
-    ...entry,
-    value: sourceText.slice(entry.start, entry.end as number),
-    start: entry.start,
-    end: entry.end,
-  }
+  const range = getEntryRange(sourceText, entry)
+  if (!range) return entry
+  return { ...entry, ...range, value: sourceText.slice(range.start, range.end) }
 }
 
 function normalizeMask(sourceText: string, mask: PrivacyMaskEntry[]): PrivacyMaskEntry[] {
@@ -386,7 +375,7 @@ function remapMaskAfterSourceTextChange(
   return mask
     .map((entry) => {
       const range = getEntryRange(previousText, entry)
-      if (!range) return normalizeEntry(nextText, entry)
+      if (!range) return entry
 
       const nextRange = remapRangeAfterTextEdit(range, edit)
       if (!nextRange || !isValidRange(nextText, nextRange.start, nextRange.end)) {
@@ -502,9 +491,7 @@ export function SampleMaskEditor({
 
   const invalidCount = useMemo(
     () =>
-      draftMask
-        .filter((entry) => entry.start != null || entry.end != null)
-        .filter((entry) => !isValidRange(sourceText, entry.start, entry.end)).length,
+      draftMask.filter((entry) => !getEntryRange(sourceText, entry)).length,
     [draftMask, sourceText],
   )
 

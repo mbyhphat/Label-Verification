@@ -47,14 +47,6 @@ function saveLastDatasetId(id: string): void {
   localStorage.setItem(LAST_DATASET_KEY, id)
 }
 
-function isLockValid(sample: ReviewSample | null, userId: string): boolean {
-  return (
-    sample?.locked_by === userId &&
-    sample.locked_until != null &&
-    new Date(sample.locked_until).getTime() > Date.now()
-  )
-}
-
 type ReviewStats = {
   pending: number
   completed: number
@@ -82,7 +74,6 @@ export type ReviewWorkspaceFilters = {
 }
 
 type OpenItemOptions = {
-  forceAcquireLock?: boolean
   readOnly?: boolean
 }
 
@@ -808,12 +799,7 @@ export function useReviewWorkspace(
 
       setActiveItemReadOnly(false)
 
-      // Fast path: lock on this sample is still valid -> just switch the active item.
-      if (!options.forceAcquireLock && isSameSample && isLockValid(activeSample, session.user.id)) {
-        setActiveItem(listItem)
-        return
-      }
-
+      // Even under our lock a text edit can have moved other items in this sample.
       setActiveItem(listItem)
 
       setActiveSample(isSameSample ? (activeSample ?? null) : (cachedSample ?? null))
@@ -829,18 +815,24 @@ export function useReviewWorkspace(
         const bundle = hasMatchingPrefetch
           ? prefetchedBundle
           : await openSample(item.sample_row_id, 120)
-        const bundleItem = bundle.items.find((current) => current.id === item.id) ?? listItem
+        const bundleItem = bundle.items.find((current) => current.id === item.id)
+        if (!bundleItem) {
+          void releaseSampleLock(bundle.sample.id).catch(() => {})
+          throw new Error('The review item is no longer available. Refresh the list.')
+        }
+        setActiveItem(bundleItem)
+        setAllItems((current) => patchReviewItems(current, bundle.items))
         if (bundle.sample.admin_approved_at != null) {
           setActiveItemReadOnly(true)
           setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
           setActiveSample(bundle.sample)
-          setActiveItem(bundleItem)
           void releaseSampleLock(bundle.sample.id).catch(() => {})
           return
         }
         setSamplesById((prev) => new Map(prev).set(bundle.sample.id, bundle.sample))
         setActiveSample(bundle.sample)
       } catch (err) {
+        setActiveItemReadOnly(true)
         setNotice(formatSupabaseError(err))
       } finally {
         setAcquiringLock(false)
@@ -855,7 +847,7 @@ export function useReviewWorkspace(
       sample: ReviewSample,
       decision: ReviewDecision,
       reviewerNote: string,
-      projectLabels: string[] = [],
+      projectLabels?: string[],
     ) => {
       setSaving(true)
       setNotice('')
@@ -907,28 +899,21 @@ export function useReviewWorkspace(
       setNotice('')
       try {
         const updated = await updateReviewSampleMask({ item, sample, sourceText, privacyMask })
-        const submittedAt = new Date().toISOString()
-        const markSubmitted = (current: ReviewItem): ReviewItem => {
-          if (current.status !== 'pending') return current
-          return {
-            ...current,
-            status: 'completed',
-            decision: 'accept',
-            decided_by: session.user.id,
-            decided_at: submittedAt,
-            version: current.version + 1,
-            updated_at: submittedAt,
-          }
-        }
-
-        const nextItems = allItemsRef.current.map((current) =>
-          current.id === item.id ? markSubmitted(current) : current,
-        )
-        allItemsRef.current = nextItems
         setSamplesById((prev) => new Map(prev).set(updated.id, updated))
         setActiveSample((prev) => (prev?.id === updated.id ? updated : prev))
+        // A manual text edit can move multiple items, including the one being
+        // submitted. Use their actual positions and versions for the next save.
+        const bundle = await getReviewBundle(updated.id).catch(() => null)
+        const currentItem = bundle?.items.find((row) => row.id === item.id)
+        if (!bundle || !currentItem || bundle.sample.version !== updated.version) {
+          setActiveItem(null)
+          setNotice('Changes saved. Reopen the sample to refresh the review positions.')
+          return
+        }
+        const nextItems = patchReviewItems(allItemsRef.current, bundle.items)
+        allItemsRef.current = nextItems
         setAllItems(nextItems)
-        setActiveItem((prev) => (prev?.id === item.id ? markSubmitted(prev) : prev))
+        setActiveItem(currentItem)
         if (sampleIdSearchFilter) {
           const nextCounts = createCountsFromItems(nextItems)
           setReviewCounts(nextCounts)
@@ -941,12 +926,11 @@ export function useReviewWorkspace(
         setNotice('Sample text and labels updated.')
       } catch (err) {
         setNotice(formatSupabaseError(err))
-        throw err
       } finally {
         setSaving(false)
       }
     },
-    [activeEntityType, refreshCounts, sampleIdSearchFilter, session.user.id],
+    [activeEntityType, refreshCounts, sampleIdSearchFilter],
   )
 
   const setSampleAdminApproval = useCallback(
