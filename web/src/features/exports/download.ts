@@ -9,7 +9,7 @@ type Progress = (count: number, total: number) => void
 
 export const selections: Record<Selection, { title: string; description: string }> = {
   completed: { title: 'Completed', description: 'All completed samples, including those locked by an admin.' },
-  all: { title: 'All samples', description: 'Pending, draft and completed samples.' },
+  all: { title: 'All samples', description: 'Pending and completed samples.' },
   approved: { title: 'Approved', description: 'All samples currently locked by an admin.' },
   new_approved: { title: 'New approved', description: 'Locked versions not yet included in an Approved or New approved batch.' },
   remaining: { title: 'Remaining', description: 'All unlocked samples, including completed ones.' },

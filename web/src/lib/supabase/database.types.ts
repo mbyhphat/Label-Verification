@@ -489,7 +489,7 @@ export type Database = {
     Enums: {
       export_selection: 'all' | 'completed' | 'approved' | 'new_approved' | 'remaining'
       project_role: 'owner' | 'admin' | 'reviewer' | 'viewer'
-      review_status: 'pending' | 'draft' | 'completed'
+      review_status: 'pending' | 'completed'
     }
     CompositeTypes: Record<never, never>
   }

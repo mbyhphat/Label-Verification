@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/supabase/database.types'
 
 const actions: Record<string, string> = {
-  completed: 'Completed review', draft_saved: 'Saved draft', approved: 'Approved and locked',
+  completed: 'Completed review', draft_saved: 'Saved changes', approved: 'Approved and locked',
   unlocked: 'Unlocked', deleted: 'Deleted',
 }
 

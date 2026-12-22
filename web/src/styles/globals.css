@@ -21,7 +21,6 @@
   --line: #e8e9eb;
   --control: #d3d6da;
   --complete: #1aa3a9;
-  --draft: #e0a21b;
   --pending: #7489a6;
   --ease: cubic-bezier(.2, .7, .2, 1);
 }
@@ -207,7 +206,6 @@
   .status { @apply inline-flex items-center gap-2; }
   .status::before { content: ""; width: 10px; height: 10px; background: var(--pending); }
   .completed::before { background: var(--complete); }
-  .draft::before { background: var(--draft); }
   .distribution { @apply border-t pt-6; }
   .label-row {
     @apply grid items-center gap-5 py-2;

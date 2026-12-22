@@ -24,8 +24,8 @@ test('admin access follows the selected membership', () => {
   assert.equal(isAdmin(undefined), false)
 })
 
-const stats = { total: 7, pending: 1, draft: 1, completed: 5, approved: 2,
-  labels: { PRESSURE: 3 }, reviewers: [{ reviewer_id: 'abc', drafts: 1, completed: 5, approved: 2 }] }
+const stats = { total: 7, pending: 2, completed: 5, approved: 2,
+  labels: { PRESSURE: 3 }, reviewers: [{ reviewer_id: 'abc', completed: 5, approved: 2 }] }
 
 test('approval is a subset of completion and does not add to total', () => {
   const parsed = parseStatistics(stats)

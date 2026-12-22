@@ -59,7 +59,7 @@ function Report({ datasetId }: { datasetId: string }) {
         <progress aria-label="Dataset completion" className="report-progress" value={stats.completed} max={stats.total || 1} />
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <strong>{formatCount(stats.total)} samples</strong>
-          {(['completed', 'draft', 'pending'] as const).map(status =>
+          {(['completed', 'pending'] as const).map(status =>
             <Link key={status} to={review + '&status=' + status} className={'status hover:underline ' + status}>
               {formatCount(stats[status])} {status}
             </Link>)}
@@ -71,13 +71,13 @@ function Report({ datasetId }: { datasetId: string }) {
         <h2>Reviewer activity</h2>
         {stats.reviewers.length ? <Table>
           <TableHeader><TableRow>
-            <TableHead>Reviewer ID</TableHead><TableHead className="text-right">Drafts</TableHead>
+            <TableHead>Reviewer ID</TableHead>
             <TableHead className="text-right">Completed</TableHead><TableHead className="text-right">Locked</TableHead>
           </TableRow></TableHeader>
           <TableBody>{stats.reviewers.map(row => (
             <TableRow key={row.id}>
               <TableCell className="font-mono" title={row.id}>{row.id.slice(0, 8)}</TableCell>
-              <TableCell>{formatCount(row.drafts)}</TableCell><TableCell>{formatCount(row.completed)}</TableCell><TableCell>{formatCount(row.approved)}</TableCell>
+              <TableCell>{formatCount(row.completed)}</TableCell><TableCell>{formatCount(row.approved)}</TableCell>
             </TableRow>
           ))}</TableBody>
         </Table> : <p>No reviews recorded yet.</p>}

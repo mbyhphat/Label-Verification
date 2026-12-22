@@ -16,7 +16,7 @@ function Summary({ datasetId }: { datasetId: string }) {
   if (query.isError) return <Failure error={query.error} retry={query.refetch} />
   const stats = query.data
   const queue = projectPath(project.id, 'review') + '?dataset=' + datasetId
-  const stages = ['completed', 'draft', 'pending'] as const
+  const stages = ['completed', 'pending'] as const
   const complete = completionPercent(stats.completed, stats.total)
 
   return (
@@ -32,8 +32,6 @@ function Summary({ datasetId }: { datasetId: string }) {
               <circle cx="60" cy="60" r="55" />
               {stats.total > 0 && <>
                 <circle cx="60" cy="60" r="55" stroke="var(--pending)" />
-                <circle cx="60" cy="60" r="55" stroke="var(--draft)" pathLength={stats.total}
-                  strokeDasharray={stats.completed + stats.draft + ' ' + stats.total} />
                 <circle cx="60" cy="60" r="55" stroke="var(--complete)" pathLength={stats.total}
                   strokeDasharray={stats.completed + ' ' + stats.total} />
               </>}

@@ -222,7 +222,7 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
     const result = unchanged
       ? { error: await release(sample) }
-      : await supabase.rpc('save_sample', saveArgs(sample, 'completed', draft)).abortSignal(AbortSignal.timeout(20000))
+      : await supabase.rpc('save_sample', saveArgs(sample, draft)).abortSignal(AbortSignal.timeout(20000))
     const { error } = result
     if (error || ('data' in result && !result.data)) {
       if (error && ['lock_required', 'stale_version', 'sample_approved', 'not_allowed'].includes(error.message)) {

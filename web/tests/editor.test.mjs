@@ -22,7 +22,7 @@ test('only existing IDs are sent, and preview attribution follows the saved labe
   assert.equal(tagAuthor(sample, relabeled.annotations[0], 'me'), 'me')
   const original = setTag(relabeled, tag, 'NAME', tag.id)
   assert.equal(tagAuthor(sample, original.annotations[0], 'me'), null)
-  assert.deepEqual(saveArgs(sample, 'draft', next).p_annotations, [
+  assert.deepEqual(saveArgs(sample, next).p_annotations, [
     { id: 'a', start: 3, end: 5, value: 'An', label: 'NAME' },
     { start: 6, end: 8, value: 'An', label: 'NAME' },
   ])
@@ -36,7 +36,7 @@ test('an insertion at either boundary stays outside the tag, edits inside update
   const inside = editText(sample, '🌿 A🌳n An', 6)
   assert.deepEqual(inside.annotations, [{ ...tag, end: 7, value: 'A🌳n' }])
   assert.equal(tagAuthor(sample, inside.annotations[0], 'me'), 'me')
-  assert.equal(saveArgs(sample, 'completed', inside).p_text, inside.text)
+  assert.equal(saveArgs(sample, inside).p_text, inside.text)
 })
 
 test('caret disambiguates deletion and insertion in repeated substrings', () => {

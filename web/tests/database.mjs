@@ -9,7 +9,7 @@ export async function sqlFiles(directory) {
     .map(name => ({ name, url: new URL(name, dir) }))
 }
 
-export async function freshDatabase(t) {
+export async function freshDatabase(t, migrations) {
   const db = new PGlite()
   t.after(() => db.close())
 
@@ -24,7 +24,7 @@ export async function freshDatabase(t) {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `)
-  for (const { url } of await sqlFiles('migrations')) {
+  for (const { url } of migrations ?? await sqlFiles('migrations')) {
     await db.exec(await readFile(url, 'utf8'))
   }
   return db

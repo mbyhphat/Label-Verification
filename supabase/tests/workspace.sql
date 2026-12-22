@@ -126,11 +126,11 @@ begin
   exception when raise_exception then assert sqlerrm = 'lock_required'; end;
   token := (public.open_sample(dataset, sample) ->> 'lock_token')::uuid;
   spans := jsonb_set(spans, '{1,label}', '"PERSON"');
-  edited := public.save_sample(sample, token, 2, '🌿 An An', spans, 'draft');
-  assert edited ->> 'completed_by' is null;
+  edited := public.save_sample(sample, token, 2, '🌿 An An', spans, 'completed');
+  assert edited ->> 'completed_by' = bob::text;
   assert edited #>> '{annotations,0,origin}' = 'import';
   assert edited #>> '{annotations,1,tagged_by}' = bob::text;
-  assert public.dataset_statistics(dataset) ->> 'completed' = '0';
+  assert public.dataset_statistics(dataset) ->> 'completed' = '1';
 
   perform set_config('request.jwt.claim.sub', alice::text, true);
   token := (public.open_sample(dataset, sample) ->> 'lock_token')::uuid;

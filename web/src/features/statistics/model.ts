@@ -6,19 +6,19 @@ function isCount(value: unknown): value is number {
 
 export function parseStatistics(input: Json) {
   if (input && typeof input === 'object' && !Array.isArray(input)) {
-    const { total, completed, pending, draft, approved, labels, reviewers } = input
-    if (isCount(total) && isCount(pending) && isCount(draft) && isCount(completed) && isCount(approved)
-      && total === pending + draft + completed && approved <= completed
+    const { total, completed, pending, approved, labels, reviewers } = input
+    if (isCount(total) && isCount(pending) && isCount(completed) && isCount(approved)
+      && total === pending + completed && approved <= completed
       && labels && typeof labels === 'object' && !Array.isArray(labels)
       && Object.values(labels).every(isCount) && Array.isArray(reviewers)) {
       return {
-        total, completed, pending, draft, approved, labels: labels as Record<string, number>,
+        total, completed, pending, approved, labels: labels as Record<string, number>,
         reviewers: reviewers.map(row => {
           if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.reviewer_id !== 'string' ||
-            !isCount(row.completed) || !isCount(row.drafts) || !isCount(row.approved)) {
+            !isCount(row.completed) || !isCount(row.approved)) {
             throw new Error('Invalid reviewer statistics.')
           }
-          return { id: row.reviewer_id, completed: row.completed, drafts: row.drafts, approved: row.approved }
+          return { id: row.reviewer_id, completed: row.completed, approved: row.approved }
         }),
       }
     }

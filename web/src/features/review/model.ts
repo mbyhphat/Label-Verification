@@ -3,7 +3,6 @@ import { resolveRange } from '../annotations/range.ts'
 
 type Schema = Database['public']
 export type Status = Schema['Enums']['review_status']
-export type SaveStatus = Exclude<Status, 'pending'>
 export type Summary = Schema['Functions']['list_samples']['Returns'][number]
 export type Annotation = {
   id: string
@@ -22,7 +21,7 @@ export type Sample = Pick<Summary, 'id' | 'sample_index' | 'review_status' | 've
 
 export type Draft = Pick<Sample, 'text' | 'annotations'>
 
-export const statuses = ['pending', 'draft', 'completed'] as const
+export const statuses = ['pending', 'completed'] as const
 export const sampleNumber = (index: number) => '#' + String(index + 1).padStart(5, '0')
 
 function object(value: Json | undefined): value is Record<string, Json | undefined> {
@@ -59,12 +58,12 @@ export function parseSample(raw: Json, dataset: string, editing: boolean): Sampl
   }
 }
 
-export function saveArgs(sample: Sample, status: SaveStatus, draft: Draft = sample): Schema['Functions']['save_sample']['Args'] {
+export function saveArgs(sample: Sample, draft: Draft = sample): Schema['Functions']['save_sample']['Args'] {
   if (!sample.lock_token || sample.approved_at) throw new Error('This sample is read-only.')
   const existing = new Set(sample.annotations.map(tag => tag.id))
   return {
     p_sample_id: sample.id, p_token: sample.lock_token, p_version: sample.version,
-    p_text: draft.text, p_status: status,
+    p_text: draft.text, p_status: 'completed',
     // Preserve the original order and let the server resolve authorship by tag ID.
     p_annotations: draft.annotations.map(({ id, start, end, value, label }) => ({
       ...(existing.has(id) ? { id } : {}), start, end, value, label,

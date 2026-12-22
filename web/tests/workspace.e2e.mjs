@@ -46,7 +46,12 @@ test('Import, page through samples, edit, complete, lock and export', async t =>
   await text('Top labels').waitFor()
 
   const review = await page.getByRole('link', { name: 'Review', exact: true }).getAttribute('href')
-  await page.goto(new URL(review.split('?')[0], page.url()).href)
+  await page.goto(new URL(review.split('?')[0] + '?status=draft', page.url()).href)
+  await text('#00001').waitFor()
+  const filters = page.getByRole('group', { name: 'Filter by status' })
+  assert.deepEqual(await filters.getByRole('button').allTextContents(), ['all', 'pending', 'completed'])
+  assert.equal(await filters.getByRole('button', { name: 'Pending' }).getAttribute('aria-pressed'), 'true')
+  await filters.getByRole('button', { name: 'All' }).click()
   await text('#00001').waitFor()
   await importAnotherDataset(samples[0])
   await button('Refresh workspace').click()
