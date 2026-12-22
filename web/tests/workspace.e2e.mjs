@@ -157,7 +157,8 @@ test('Import, page through samples, edit, complete, lock and export', async t =>
   await link('Exports')
   const [download] = await Promise.all([page.waitForEvent('download'), button('Create & download').click()])
   assert.equal(download.suggestedFilename(), 'output_train_format.json')
-  assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')),
-    samples.slice(0, 3).map(sample => ({ ...sample, privacy_mask: [] })))
+  const json = await readFile(await download.path(), 'utf8')
+  assert.match(json, /^\[\n  \{\n    "/)
+  assert.deepEqual(JSON.parse(json), samples.slice(0, 3).map(sample => ({ ...sample, privacy_mask: [] })))
   assert.deepEqual(errors, [])
 })

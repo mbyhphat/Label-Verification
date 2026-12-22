@@ -61,7 +61,7 @@ export async function auditData(dataset: string, signal: AbortSignal, progress: 
 }
 
 export function downloadJson(filename: string, rows: unknown[]) {
-  const blob = new Blob([JSON.stringify(rows)], { type: 'application/json;charset=utf-8' })
+  const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
