@@ -161,6 +161,31 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     }
   }
 
+  async function manage(action: 'approve' | 'unlock' | 'delete') {
+    if (!sample || viewer || busy || lock !== 'active') return
+    const number = sampleNumber(sample.sample_index)
+    if (action === 'delete' && !window.confirm('Delete sample ' + number +
+      '? It will be removed from review, statistics and future exports. Existing exports will stay unchanged.')) return
+    setError('')
+    setBusy(true)
+    const args = { p_sample_id: sample.id, p_version: sample.version, p_action: action }
+    const request = sample.lock_token
+      ? supabase.rpc('manage_open_sample', { ...args, p_token: sample.lock_token })
+      : supabase.rpc('manage_sample', args)
+    const { error } = await request.abortSignal(AbortSignal.timeout(20000))
+    if (error) {
+      if (sample.lock_token && ['lock_required', 'stale_version', 'not_allowed'].includes(error.message)) setLock('lost')
+      setError(formatSupabaseError(error))
+    } else {
+      held.current = null
+      setSample(null)
+      const messages = { approve: ' approved and locked.', unlock: ' unlocked.', delete: ' deleted.' }
+      setNotice(number + messages[action])
+    }
+    setBusy(false)
+    refresh(true)
+  }
+
   async function save(status: SaveStatus, draft: Draft, next = false) {
     if (!sample || !sample.lock_token || busy || lock !== 'active') return
     if (status === 'draft' && sample.review_status === 'completed'
@@ -191,5 +216,5 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     }
   }
 
-  return { sample, busy, error, notice, lock, start, close, save, reconnect }
+  return { sample, busy, error, notice, lock, start, close, save, reconnect, manage }
 }

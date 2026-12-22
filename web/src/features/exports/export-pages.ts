@@ -9,7 +9,7 @@ export async function collectExportRows<T>(
   const incomplete = new Error('Export incomplete. The dataset may have changed. Please retry.')
   if (expected === 0 && upper === undefined) return []
   if (!Number.isSafeInteger(expected) || expected == null || expected <= 0 ||
-      upper == null || !Number.isSafeInteger(upper)) throw incomplete
+      upper == null || !Number.isSafeInteger(upper) || upper < 0) throw incomplete
 
   const rows: T[] = []
   let after: number | null = null
@@ -18,7 +18,7 @@ export async function collectExportRows<T>(
     if (!page.length) throw incomplete
     for (const row of page) {
       const cursor = cursorOf(row)
-      if (!Number.isSafeInteger(cursor) || (after != null && cursor <= after) || cursor > upper) {
+      if (!Number.isSafeInteger(cursor) || cursor < 0 || (after != null && cursor <= after) || cursor > upper) {
         throw incomplete
       }
       after = cursor

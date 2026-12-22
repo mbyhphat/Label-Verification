@@ -1,12 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { ArrowRight, Check, LockKeyhole, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowRight, Check, History as HistoryIcon, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AnnotatedText, SourceEditor } from '../annotations/AnnotatedText'
 import { LabelPicker, type SelectionTarget } from '../annotations/LabelPicker'
 import { commit, redo, sameDraft, setTag, undo, type History } from '../annotations/editor'
 import { sampleNumber, type Draft, type Sample, type SaveStatus } from './model'
+import { isAdmin } from '../projects/access'
+import { useProject } from '../projects/useProject'
+import { SampleHistory } from './SampleHistory'
 import type { useReviewSession } from './useReviewSession'
+
+function SampleActions({ sample, manage, disabled }: {
+  sample: Sample
+  manage: ReturnType<typeof useReviewSession>['manage']
+  disabled: boolean
+}) {
+  if (sample.approved_at) {
+    return <Button size="sm" variant="outline" disabled={disabled} onClick={() => manage('unlock')}><LockOpen />Unlock</Button>
+  }
+  if (!sample.lock_token) return null
+  return (
+    <>
+      {sample.review_status === 'completed' &&
+        <Button size="sm" variant="outline" disabled={disabled} onClick={() => manage('approve')}>
+          <LockKeyhole />Approve &amp; lock
+        </Button>}
+      <Button variant="ghost" size="icon-sm" disabled={disabled} className="text-destructive"
+        aria-label="Delete sample" title="Delete sample" onClick={() => manage('delete')}><Trash2 /></Button>
+    </>
+  )
+}
 
 const discard = 'Discard unsaved changes to this sample?'
 
@@ -18,6 +42,8 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   labels: string[]
   onLabel: (label: string) => void
 }) {
+  const admin = isAdmin(useProject().role)
+  const [showHistory, setShowHistory] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const nextTag = useRef(0)
   const { close, save, lock, error, busy, notice, reconnect } = session
@@ -33,7 +59,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   const readOnly = sample.approved_at ? 'Locked by an admin.' : viewer ? 'Viewer access.'
     : !sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
   const reviewer = sample.completed_by ?? sample.updated_by
-  const disabled = !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
+  const disabled = showHistory || !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
 
   useBlocker(() => dirty && !window.confirm(discard))
   useEffect(() => {
@@ -114,7 +140,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   }
 
   function shortcut(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229 || event.altKey || target || readOnly) return
+    if (event.isComposing || event.keyCode === 229 || event.altKey || target || showHistory || readOnly) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command && key === 's') event.preventDefault()
@@ -142,7 +168,8 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
     <dialog ref={dialog} aria-labelledby="sample-title" className="sample-dialog"
       onCancel={event => {
         event.preventDefault()
-        if (target || resizing || selected || warning || !window.getSelection()?.isCollapsed) reset()
+        if (showHistory) setShowHistory(false)
+        else if (target || resizing || selected || warning || !window.getSelection()?.isCollapsed) reset()
         else if (preview) {
           if (sameDraft(preview, draft) || window.confirm('Discard text edits?')) setPreview(undefined)
         } else requestClose()
@@ -158,28 +185,38 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             {reviewer && ' · Last reviewed by ' + (reviewer === userId ? 'you' : reviewer)}
           </p>
         </div>
-        <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
+        <div className="sample-controls">
+          <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
+            onClick={() => { reset(); setShowHistory(!showHistory) }}>
+            <HistoryIcon />{showHistory ? 'Back to sample' : 'History'}
+          </Button>
+          {admin && !showHistory && <SampleActions sample={sample} manage={session.manage}
+            disabled={busy || lock !== 'active' || dirty || !!preview || !!resizing} />}
+          <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
+        </div>
       </header>
-      {!readOnly && !preview && <div className="editor-tools">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
-          <PencilLine />Edit text
-        </Button>
-        <Button variant="ghost" size="icon-sm" disabled={busy || !history.past.length} onClick={() => update(undo(history))}
-          title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 /></Button>
-        <Button variant="ghost" size="icon-sm" disabled={busy || !history.future.length} onClick={() => update(redo(history))}
-          title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 /></Button>
-        {resizing ? <>
-          <span>Choose a new text range for this tag.</span>
-          <Button size="sm" variant="outline" onClick={reset}>Cancel</Button>
-        </> : <span>Select text to add a tag.</span>}
-      </div>}
-      {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
-      {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
-        apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
-        : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!readOnly && !busy}
-          selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
-      {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}
-        labels={labels} onPick={choose} dismiss={reset} />}
+      {showHistory ? <SampleHistory sampleId={sample.id} userId={userId} /> : <>
+        {!readOnly && !preview && <div className="editor-tools">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
+            <PencilLine />Edit text
+          </Button>
+          <Button variant="ghost" size="icon-sm" disabled={busy || !history.past.length} onClick={() => update(undo(history))}
+            title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 /></Button>
+          <Button variant="ghost" size="icon-sm" disabled={busy || !history.future.length} onClick={() => update(redo(history))}
+            title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 /></Button>
+          {resizing ? <>
+            <span>Choose a new text range for this tag.</span>
+            <Button size="sm" variant="outline" onClick={reset}>Cancel</Button>
+          </> : <span>Select text to add a tag.</span>}
+        </div>}
+        {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
+        {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
+          apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
+          : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!readOnly && !busy}
+            selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
+        {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}
+          labels={labels} onPick={choose} dismiss={reset} />}
+      </>}
       {error && <p role="alert" className="review-alert text-destructive">{error}</p>}
       <footer>
         {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly}</p> : <>
@@ -193,7 +230,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             {dirty && <Button variant="ghost" onClick={copyChanges}>Copy changes</Button>}
             {copyStatus && <span role="status">{copyStatus}</span>}
             <Button variant="outline" disabled={busy} onClick={reconnect}>Resume review</Button>
-          </> : !preview && <>
+          </> : !preview && !showHistory && <>
             <Button variant="outline" onClick={() => submit('draft')} disabled={disabled} title="Ctrl+S">Save draft</Button>
             <Button variant="outline" onClick={() => submit('completed')} disabled={disabled}><Check />Complete</Button>
             <Button onClick={() => submit('completed', true)} disabled={disabled}

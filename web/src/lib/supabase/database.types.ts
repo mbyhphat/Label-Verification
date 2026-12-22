@@ -378,6 +378,10 @@ export type Database = {
         }
         Returns: string
       }
+      daily_completions: {
+        Args: { p_dataset_id: string; p_timezone: string }
+        Returns: { day: string; completed: number }[]
+      }
       dataset_statistics: {
         Args: {
           p_dataset_id: string
@@ -417,6 +421,10 @@ export type Database = {
           locked_by: string | null
           locked_until: string | null
         }[]
+      }
+      manage_open_sample: {
+        Args: { p_sample_id: string; p_token: string; p_version: number; p_action: string }
+        Returns: number
       }
       manage_sample: {
         Args: {

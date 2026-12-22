@@ -64,8 +64,20 @@ test('exports tolerate short pages and gaps in sample indices', async () => {
   assert.deepEqual(await collectExportRows(0, undefined, (id) => id, assert.fail), [])
 })
 
+test('audit download stops at the initial upper bound and fails on a broken page', async () => {
+  const source = [4, 9, 73]
+  const read = async (after, upper) => {
+    source.push(80 + source.length)
+    return source.filter(id => id > (after ?? 0) && id <= upper).slice(0, 1)
+  }
+  assert.deepEqual(await collectExportRows(3, 73, id => id, read), [4, 9, 73])
+  await assert.rejects(collectExportRows(3, 73, id => id, async after => after === null ? [4] : []), /incomplete/)
+  await assert.rejects(collectExportRows(2, 73, id => id, async () => [4]), /incomplete/)
+  await assert.rejects(collectExportRows(1, Number.MAX_SAFE_INTEGER + 1, id => id, assert.fail), /incomplete/)
+})
+
 test('exports reject missing, duplicate and out-of-order rows', async () => {
-  for (const rows of [[], [1], [1, 1], [2, 1], [1, 2], [1, 4], [1, 2, 3]]) {
+  for (const rows of [[], [1], [1, 1], [-1, 3], [2, 1], [1, 2], [1, 4], [1, 2, 3]]) {
     await assert.rejects(collectExportRows(2, 3, i => i, async () => rows), /incomplete/)
   }
 })
