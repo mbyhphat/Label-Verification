@@ -62,7 +62,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
         <Route index element={<Navigate replace to="overview" />} />
         <Route path="overview" element={<Overview />} />
         <Route path="datasets" element={<Datasets />} />
-        <Route path="review" element={<Review />} />
+        <Route path="review" element={<Review userId={userId} />} />
         <Route element={<AdminOnly />}>
           <Route path="imports" element={<Activity kind="imports" />} />
           <Route path="exports" element={<Activity kind="exports" />} />

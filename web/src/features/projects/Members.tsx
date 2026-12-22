@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { Failure, Loading } from '@/components/layout/Feedback'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import type { Role } from './access'
+import { useProjectMembers } from './queries'
 import { useProject } from './useProject'
 
 export function Members({ userId }: { userId: string }) {
@@ -16,15 +17,7 @@ export function Members({ userId }: { userId: string }) {
   const [role, setRole] = useState<Role>('reviewer')
   const client = useQueryClient()
   const queryKey = ['members', project.id]
-  const members = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.from('project_members').select('user_id,role')
-        .eq('project_id', project.id).order('role').order('user_id').abortSignal(signal)
-      if (error) throw error
-      return data
-    },
-  })
+  const members = useProjectMembers(project.id)
   const update = useMutation({
     mutationFn: async ({ target, next }: { target: string; next: Role | null }) => {
       const { error } = await supabase.rpc('set_project_member', {

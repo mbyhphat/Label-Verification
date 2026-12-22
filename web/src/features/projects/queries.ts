@@ -24,6 +24,18 @@ export function membershipOptions(userId: string) {
   })
 }
 
+export function useProjectMembers(projectId: string) {
+  return useQuery({
+    queryKey: ['members', projectId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.from('project_members').select('user_id,role')
+        .eq('project_id', projectId).order('role').order('user_id').abortSignal(signal)
+      if (error) throw error
+      return data
+    },
+  })
+}
+
 export function useProjectLabels(projectId: string) {
   return useQuery({
     queryKey: ['labels', projectId],

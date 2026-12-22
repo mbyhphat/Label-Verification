@@ -215,6 +215,59 @@
   .label-row strong { text-align: right; }
   .bar { height: 10px; background: var(--surface); }
   .bar div { height: 100%; background: var(--navy); }
+  .review-tools { @apply flex items-center gap-6; }
+  .review-filters { @apply flex items-center gap-3 flex-wrap; }
+  .review-filters form { flex: 2 1 240px; }
+  .review-filters > div { flex: 1 1 152px; min-width: 0; }
+  button.sample-row { @apply w-full text-left hover:bg-muted; }
+  body:has(.sample-dialog[open]) { overflow: hidden; }
+  .sample-dialog {
+    width: min(1080px, 94vw);
+    max-height: 92svh;
+    margin: auto;
+    border-radius: 4px;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .sample-dialog[open] { display: flex; flex-direction: column; }
+  .sample-dialog::backdrop { background: rgb(10 19 32 / 55%); }
+  .sample-dialog header, .sample-dialog footer { @apply flex items-center gap-3 px-6 py-4; }
+  .sample-dialog header { @apply justify-between border-b; overflow-wrap: anywhere; }
+  .sample-dialog footer { @apply flex-wrap border-t; }
+  .review-body { display: grid; grid-template-columns: minmax(0, 1fr) 31%; overflow: auto; }
+  .review-text {
+    padding: clamp(24px, 3vw, 44px);
+    font-size: 19px;
+    line-height: 1.95;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .review-text mark { color: var(--ink); background: #c9f4f6; border-bottom: 2px solid var(--complete); }
+  .review-text sup { user-select: none; color: var(--teal); margin-inline: 3px; font-weight: 600; }
+  .review-tags { @apply border-l px-6 py-5; overflow-wrap: anywhere; }
+  .review-tags h3 { @apply font-medium text-lg mb-2; }
+  .review-tags ol { @apply list-decimal pl-5; }
+  .review-tags li { @apply py-3 border-t; }
+  .review-tags li::marker { color: var(--teal); font-weight: 600; }
+  .review-tags strong { @apply text-sm; color: var(--navy); }
+  .review-alert { @apply px-6 py-3; }
+
+  @media (min-width: 761px) {
+    .review-text, .review-tags { overflow-y: auto; }
+  }
+  @media (max-width: 760px) {
+    .review-body { display: block; }
+    .review-tags { border-left: 0; border-top: 1px solid var(--line); }
+    .sample-dialog header, .sample-dialog footer, .review-text, .review-tags { padding: 16px; }
+    .sample-dialog footer { gap: 8px; }
+    .sample-dialog footer p { width: 100%; }
+    .sample-dialog footer button { flex-grow: 1; }
+    .review-text { font-size: 17px; }
+    .review-tools { flex-direction: column-reverse; gap: 12px; align-items: start; }
+    .review-filters form { flex-basis: 100%; }
+    .review-filters > div { flex-basis: 40%; }
+  }
+
   .sample-row {
     @apply grid items-center gap-4 py-4 px-3 border-b;
     grid-template-columns: 88px minmax(0, 1fr) 64px 128px;
