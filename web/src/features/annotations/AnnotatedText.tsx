@@ -3,6 +3,7 @@ import { Pencil, ScanText, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { checkSelection, editText, tagAuthor, validText } from './editor'
 import type { SelectionTarget } from './LabelPicker'
+import { ReviewerId } from '../review/ReviewerId'
 import type { Annotation, Draft } from '../review/model'
 
 function color(label: string) {
@@ -103,18 +104,20 @@ export function AnnotatedText({ original, draft, userId, editable, selected, res
         {draft.text.slice(tags.at(-1)?.end ?? 0)}
       </article>
       <section className="review-tags">
-        <h3>Tags ({tags.length})</h3>
+        <h3>Tags <span>{tags.length}</span></h3>
         {!tags.length && <p>No tags in this sample.</p>}
         <ol>
           {tags.map((tag, index) => {
             const author = tagAuthor(original, tag, userId)
             return (
               <li key={tag.id} id={'row-' + tag.id} style={color(tag.label)} data-active={selected === tag.id}>
-                <button className="tag-details" onClick={() => highlight(tag, 'mark')}>
+                <button className="tag-details" aria-pressed={selected === tag.id} onClick={() => highlight(tag, 'mark')}>
                   <strong>{tag.label}</strong>
                   <span className="whitespace-pre-wrap">{tag.value}</span>
-                  <small title={author ?? undefined}>{author ? 'Tagged by ' + (author === userId ? 'you' : author) : 'Default'}</small>
                 </button>
+                <small>
+                  {author ? <>Tagged by <ReviewerId id={author} userId={userId} /></> : 'Default'}
+                </small>
                 {editable && <div className="tag-actions">
                   <Button size="icon-sm" variant="ghost" title="Change label" aria-label={'Change label for tag ' + (index + 1)}
                     onClick={event => pick({ ...tag, anchor: event.currentTarget.getBoundingClientRect() })}><Pencil /></Button>

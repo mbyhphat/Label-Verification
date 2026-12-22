@@ -50,8 +50,8 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
   const held = useRef<Sample | null>(null)
   const mounted = useRef(false)
 
-  function refresh(saved = false) {
-    void client.invalidateQueries({ queryKey: ['samples', datasetId] })
+  function refresh(saved = false, deferList = false) {
+    void client.invalidateQueries({ queryKey: ['samples', datasetId], refetchType: deferList ? 'none' : 'active' })
     if (saved) void client.invalidateQueries({ queryKey: ['statistics', datasetId] })
   }
 
@@ -122,6 +122,7 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
       setSample(opened)
     } catch (reason) {
       setError(formatSupabaseError(reason))
+      if (previous) refresh()
     } finally {
       setBusy(false)
     }
@@ -208,7 +209,8 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     held.current = null
     const message = sampleNumber(sample.sample_index) + (status === 'draft' ? ' saved as draft.' : ' completed.')
     setSample(null)
-    refresh(true)
+    // Complete & next keeps the queue hidden. Refresh once when the reviewer returns.
+    refresh(true, next && mounted.current)
     if (next && mounted.current) await start(undefined, message)
     else {
       setNotice(message)

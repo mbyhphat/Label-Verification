@@ -1,0 +1,98 @@
+import { freshDatabase } from './database.mjs'
+
+const id = '11111111-1111-1111-1111-111111111111'
+export const user = { id, email: 'review@example.org', app_metadata: {}, user_metadata: {}, role: 'authenticated' }
+export const api = 'http://127.0.0.1:54326'
+
+// Replace Auth and the HTTP transport. The same migrations, policies and RPCs run as in the app.
+export async function installApi(page, t) {
+  const db = await freshDatabase(t)
+  await db.exec(`
+    insert into auth.users values ('${id}');
+    set "request.jwt.claim.sub" = '${id}';
+    select private.bootstrap_project('${id}', 'Review team');
+    set role authenticated;
+  `)
+  const rows = async (sql, args = []) => (await db.query(sql, args)).rows
+  const first = async (...args) => (await rows(...args))[0]
+  const scalar = async (...args) => Object.values(await first(...args))[0]
+  const calls = []
+  const errors = []
+
+  async function respond(key, param, body) {
+    const project = param('project_id')
+    const dataset = param('dataset_id')
+    switch (key) {
+      case 'token':
+        return { access_token: 'test.only.token', refresh_token: 'test', expires_in: 3600, token_type: 'bearer', user }
+      case 'user': return user
+      case 'projects': return rows('select id, name from projects')
+      case 'project_members': return rows('select * from project_members')
+      case 'project_labels': return rows('select label from project_labels where project_id=$1 order by label', [project])
+      case 'datasets':
+        return rows('select id, name, ready_at from datasets where project_id=$1 and ready_at is not null order by ready_at desc', [project])
+      case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
+      case 'import_runs':
+        return rows(`select r.*, json_build_object('name', d.name) as datasets
+          from import_runs r join datasets d on r.dataset_id=d.id
+          where r.project_id=$1 and ($2::text is null or r.file_sha256=$2)`, [project, param('file_sha256')])
+      case 'begin_dataset_import':
+        return first('select * from begin_dataset_import($1,$2,$3,$4)',
+          [body.p_project_id, body.p_name, body.p_sha256, body.p_count])
+      case 'import_sample_batch':
+        return first('select * from import_sample_batch($1,$2,$3,$4)',
+          [body.p_run_id, body.p_sha256, body.p_offset, JSON.stringify(body.p_rows)])
+      case 'list_samples':
+        return rows('select * from list_samples($1,$2,$3,$4,$5,$6,$7)', [
+          body.p_dataset_id, body.p_status ?? null, body.p_label ?? null, body.p_search ?? null,
+          body.p_reviewer ?? null, body.p_after, body.p_limit,
+        ])
+      case 'open_sample': return scalar('select open_sample($1,$2)', [body.p_dataset_id, body.p_sample_id ?? null])
+      case 'release_sample_lock': return scalar('select release_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
+      case 'renew_sample_lock': return scalar('select renew_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
+      case 'save_sample':
+        return scalar('select save_sample($1,$2,$3,$4,$5,$6)', [
+          body.p_sample_id, body.p_token, body.p_version, body.p_text, JSON.stringify(body.p_annotations), body.p_status,
+        ])
+      case 'manage_open_sample':
+        return scalar('select manage_open_sample($1,$2,$3,$4)',
+          [body.p_sample_id, body.p_token, body.p_version, body.p_action])
+      case 'export_batches': return rows('select * from export_batches where dataset_id=$1', [dataset])
+      case 'create_export_batch':
+        return rows('select * from create_export_batch($1,$2)', [body.p_dataset_id, body.p_selection])
+      case 'export_batch_items':
+        return rows('select sample_index from export_batch_items where batch_id=$1 order by sample_index desc limit 1',
+          [param('batch_id')])
+      case 'read_export_page':
+        return rows('select * from read_export_page($1,$2,$3)', [body.p_batch_id, body.p_after, body.p_limit])
+      default: throw new Error('Unhandled request ' + key)
+    }
+  }
+
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route(api + '/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const key = url.pathname.split('/').at(-1)
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+    }
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    calls.push(key)
+    try {
+      const json = await respond(key, name => url.searchParams.get(name)?.slice(3) ?? null, request.postDataJSON())
+      await route.fulfill({ headers, json })
+    } catch (error) {
+      errors.push(key + ': ' + error.message)
+      await route.fulfill({ status: 400, headers, json: { message: error.message } })
+    }
+  })
+  async function importAnotherDataset(sample) {
+    const run = await first("select * from begin_dataset_import((select id from projects), 'New dataset', $1, 1)",
+      ['b'.repeat(64)])
+    await rows('select import_sample_batch($1,$2,0,$3)', [run.id, run.file_sha256, JSON.stringify([sample])])
+  }
+  return { calls, errors, importAnotherDataset }
+}

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, ChevronDown, LockKeyhole, Search, UserRound } from 'lucide-react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronsLeft, FilterX, LockKeyhole, Search, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
@@ -23,9 +23,12 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
   const [usage, setUsage] = useState(new Map<string, number>())
   const members = useProjectMembers(project.id)
   const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const tools = useRef<HTMLDivElement>(null)
   const status = statuses.find(value => value === params.get('status'))
   const raw = Number(params.get('after') ?? -1)
   const after = Number.isSafeInteger(raw) && raw >= -1 && raw <= 2147483647 ? raw : -1
+  const previous: number[] = after >= 0 && Array.isArray(state?.cursors) ? state.cursors : []
   // Keep potentially sensitive search text out of the address bar and browser history.
   const [search, setSearch] = useState('')
   const [input, setInput] = useState('')
@@ -45,16 +48,42 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
     },
   })
 
-  function go(filter: Status | 'all' | undefined = status, cursor?: number) {
+  function go(filter: Status | 'all' | undefined = status, cursor = -1, cursors: number[] = []) {
     const next = new URLSearchParams({ dataset: datasetId })
     if (filter && filter !== 'all') next.set('status', filter)
-    if (cursor != null) next.set('after', String(cursor))
-    setParams(next)
+    if (cursor >= 0) next.set('after', String(cursor))
+    setParams(next, { state: { cursors } })
+    if (cursor >= 0 || after >= 0) tools.current?.scrollIntoView({ block: 'start' })
+  }
+
+  function pagination(compact = false) {
+    const more = query.data && query.data.length > pageSize
+    if (after < 0 && !more) return null
+    return (
+      <nav className="queue-pages" aria-label={compact ? 'Quick page navigation' : 'Sample pages'}>
+        {(after < 0 || previous[0] === -1) &&
+          <span className="text-sm text-muted-foreground mr-1">Page {previous.length + 1}</span>}
+        {after >= 0 && previous.at(-1) !== -1 &&
+          <Button size="icon-sm" variant="ghost" aria-label="First page" title="First page" onClick={() => go()}>
+            <ChevronsLeft />
+          </Button>}
+        <Button size={compact ? 'icon-sm' : 'sm'} variant="outline" disabled={!previous.length}
+          title="Previous page" aria-label="Previous page"
+          onClick={() => go(status, previous.at(-1), previous.slice(0, -1))}>
+          <ArrowLeft />{!compact && 'Previous'}
+        </Button>
+        <Button size={compact ? 'icon-sm' : 'sm'} variant="outline" disabled={!more}
+          title="Next page" aria-label="Next page"
+          onClick={() => go(status, query.data?.[pageSize - 1].sample_index, [...previous, after])}>
+          {!compact && 'Next'}<ArrowRight />
+        </Button>
+      </nav>
+    )
   }
 
   return (
     <>
-      <div className="review-tools">
+      <div className="review-tools" ref={tools}>
         <div className="segmented" role="group" aria-label="Filter by status">
           {(['all', ...statuses] as const).map(value => (
             <button type="button" key={value} className="capitalize" aria-pressed={value === (status ?? 'all')}
@@ -99,9 +128,10 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
           </select>
           <ChevronDown size={16} />
         </div>
-        {(label || reviewer || search || status) && <Button variant="ghost" onClick={() => {
+        {(label || reviewer || search || status) && <Button variant="ghost" size="icon" title="Clear filters" aria-label="Clear filters" onClick={() => {
           setInput(''); setSearch(''); setLabel(''); setReviewer(''); go('all')
-        }}>Clear filters</Button>}
+        }}><FilterX /></Button>}
+        {pagination(true)}
       </div>
       {(labels.isError || members.isError) && <p role="alert">Some filters are unavailable. Refresh the workspace to retry.</p>}
       {!session.sample && session.error && <p role="alert" className="text-destructive">{session.error}</p>}
@@ -130,13 +160,7 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
             </button>
           ))}
         </section>}
-      <div className="flex justify-between">
-        {after >= 0 && <Button variant="outline" onClick={() => go()}><ArrowLeft />First page</Button>}
-        {query.data && query.data.length > pageSize &&
-          <Button className="ml-auto" variant="outline" onClick={() => go(status, query.data[pageSize - 1].sample_index)}>
-            Next page <ArrowRight />
-          </Button>}
-      </div>
+      {pagination()}
       {session.sample && <SampleDialog key={session.sample.id} sample={session.sample}
         session={session} userId={userId} viewer={viewer}
         labels={[...(labels.data ?? [])].sort((a, b) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0))}

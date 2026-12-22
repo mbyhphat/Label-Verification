@@ -30,7 +30,13 @@ function Summary({ datasetId }: { datasetId: string }) {
           <div className="completion">
             <svg viewBox="0 0 120 120" aria-hidden="true">
               <circle cx="60" cy="60" r="55" />
-              <circle cx="60" cy="60" r="55" pathLength="100" strokeDasharray={complete + ' 100'} />
+              {stats.total > 0 && <>
+                <circle cx="60" cy="60" r="55" stroke="var(--pending)" />
+                <circle cx="60" cy="60" r="55" stroke="var(--draft)" pathLength={stats.total}
+                  strokeDasharray={stats.completed + stats.draft + ' ' + stats.total} />
+                <circle cx="60" cy="60" r="55" stroke="var(--complete)" pathLength={stats.total}
+                  strokeDasharray={stats.completed + ' ' + stats.total} />
+              </>}
             </svg>
             <strong>{complete}<span>%</span></strong>
             <span>Complete</span>

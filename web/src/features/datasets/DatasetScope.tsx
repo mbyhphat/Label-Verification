@@ -1,5 +1,5 @@
 import { PageHeading } from '@/components/layout/PageHeading'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
@@ -11,6 +11,14 @@ export function DatasetScope({ title, children }: { title: string; children: (da
   const query = useDatasets(project.id)
   const [params, setParams] = useSearchParams()
   const selected = query.data?.find(d => d.id === params.get('dataset')) ?? query.data?.[0]
+
+  // Keep the open sample on its dataset when another import finishes in the background.
+  useEffect(() => {
+    if (!selected || params.get('dataset') === selected.id) return
+    const next = new URLSearchParams(params)
+    next.set('dataset', selected.id)
+    setParams(next, { replace: true })
+  }, [params, selected, setParams])
 
   return (
     <>

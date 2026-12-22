@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { ArrowRight, Check, History as HistoryIcon, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowRight, Check, History as HistoryIcon, Keyboard, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AnnotatedText, SourceEditor } from '../annotations/AnnotatedText'
 import { LabelPicker, type SelectionTarget } from '../annotations/LabelPicker'
@@ -8,6 +8,7 @@ import { commit, redo, sameDraft, setTag, undo, type History } from '../annotati
 import { sampleNumber, type Draft, type Sample, type SaveStatus } from './model'
 import { isAdmin } from '../projects/access'
 import { useProject } from '../projects/useProject'
+import { ReviewerId } from './ReviewerId'
 import { SampleHistory } from './SampleHistory'
 import type { useReviewSession } from './useReviewSession'
 
@@ -32,6 +33,16 @@ function SampleActions({ sample, manage, disabled }: {
   )
 }
 
+const shortcuts = [
+  ['Save draft', 'Ctrl S'],
+  ['Complete & next', 'Ctrl Enter'],
+  ['Undo', 'Ctrl Z'],
+  ['Redo', 'Ctrl Shift Z'],
+  ['Remove selected tag', 'Delete'],
+  ['Choose a label in the picker', '1–9'],
+  ['Cancel selection or close', 'Esc'],
+]
+
 const discard = 'Discard unsaved changes to this sample?'
 
 export function SampleDialog({ session, sample, userId, viewer, labels, onLabel }: {
@@ -45,6 +56,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   const admin = isAdmin(useProject().role)
   const [showHistory, setShowHistory] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const help = useRef<HTMLDialogElement>(null)
   const nextTag = useRef(0)
   const { close, save, lock, error, busy, notice, reconnect } = session
   const [history, setHistory] = useState<History>({ past: [], current: sample, future: [] })
@@ -144,8 +156,10 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
     if (command && key === 's') event.preventDefault()
+    if (help.current?.open) return
     if (busy || preview || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
-    if (command && key === 's') submit('draft')
+    if (!command && key === '?') help.current?.showModal()
+    else if (command && key === 's') submit('draft')
     else if (command && key === 'enter') {
       event.preventDefault()
       if (!event.repeat) submit('completed', true)
@@ -182,7 +196,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
           </div>
           <p className="text-sm mt-1">
             {sample.language} · Version {sample.version}
-            {reviewer && ' · Last reviewed by ' + (reviewer === userId ? 'you' : reviewer)}
+            {reviewer && <> · Last reviewed by <ReviewerId id={reviewer} userId={userId} /></>}
           </p>
         </div>
         <div className="sample-controls">
@@ -207,7 +221,25 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
           {resizing ? <>
             <span>Choose a new text range for this tag.</span>
             <Button size="sm" variant="outline" onClick={reset}>Cancel</Button>
-          </> : <span>Select text to add a tag.</span>}
+          </> : <span className="selection-hint">Select text to add a tag.</span>}
+          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)" onClick={() => help.current?.showModal()}><Keyboard /></Button>
+          <dialog ref={help} className="shortcut-guide" aria-labelledby="shortcuts-title"
+            onCancel={event => event.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 id="shortcuts-title" className="text-lg font-medium">Keyboard shortcuts</h3>
+              <Button variant="ghost" size="icon-sm" aria-label="Close shortcuts" onClick={() => help.current?.close()}><X /></Button>
+            </div>
+            <dl>
+              {shortcuts.map(([action, keys]) => (
+                <div key={action} className="flex justify-between gap-2 py-2 border-t">
+                  <dt>{action}</dt>
+                  <dd className="flex gap-1">{keys.split(' ').map(key => <kbd key={key}>{key}</kbd>)}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3">On Mac, use ⌘ instead of Ctrl.</p>
+          </dialog>
         </div>}
         {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
         {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
