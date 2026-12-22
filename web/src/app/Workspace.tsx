@@ -35,7 +35,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
   const query = useQuery(membershipOptions(userId))
   const projects = query.data ?? []
   if (query.isPending) return <Loading title="Checking project access…" />
-  if (query.isError || !projects.length) {
+  if (!projects.length) {
     return (
       <main className="center-screen">
         <section className="max-w-lg space-y-6">

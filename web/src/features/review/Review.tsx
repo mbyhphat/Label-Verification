@@ -20,6 +20,7 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
   const viewer = project.role === 'viewer'
   const session = useReviewSession(datasetId, viewer)
   const labels = useProjectLabels(project.id)
+  const [usage, setUsage] = useState(new Map<string, number>())
   const members = useProjectMembers(project.id)
   const [params, setParams] = useSearchParams()
   const status = statuses.find(value => value === params.get('status'))
@@ -136,7 +137,10 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
             Next page <ArrowRight />
           </Button>}
       </div>
-      {session.sample && <SampleDialog session={session} userId={userId} viewer={viewer} />}
+      {session.sample && <SampleDialog key={session.sample.id} sample={session.sample}
+        session={session} userId={userId} viewer={viewer}
+        labels={[...(labels.data ?? [])].sort((a, b) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0))}
+        onLabel={name => setUsage(previous => new Map(previous).set(name, (previous.get(name) ?? 0) + 1))} />}
     </>
   )
 }

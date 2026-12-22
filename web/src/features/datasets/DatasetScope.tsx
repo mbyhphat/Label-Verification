@@ -23,7 +23,7 @@ export function DatasetScope({ title, children }: { title: string; children: (da
           <ChevronDown size={16} />
         </label>}
       </PageHeading>
-      {query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={query.refetch} />
+      {query.isPending ? <Loading /> : query.isError && !query.data ? <Failure error={query.error} retry={query.refetch} />
         : selected ? <div key={selected.id} className="stack">{children(selected.id)}</div>
         : <Empty title="No datasets ready">Datasets appear here once their import is complete.</Empty>}
     </>

@@ -20,6 +20,8 @@ export type Sample = Pick<Summary, 'id' | 'sample_index' | 'review_status' | 've
   lock_token: string | null
 }
 
+export type Draft = Pick<Sample, 'text' | 'annotations'>
+
 export const statuses = ['pending', 'draft', 'completed'] as const
 export const sampleNumber = (index: number) => '#' + String(index + 1).padStart(5, '0')
 
@@ -45,6 +47,8 @@ export function parseSample(raw: Json, dataset: string, editing: boolean): Sampl
       || (span.tagged_by !== null && typeof span.tagged_by !== 'string')) throw invalid
     return span as Annotation
   })
+  const sorted = [...annotations].sort((a, b) => a.start - b.start)
+  if (sorted.some((tag, index) => index > 0 && tag.start < sorted[index - 1].end)) throw invalid
   return {
     id: raw.id, sample_index: raw.sample_index, version: raw.version, language: raw.language, text, annotations,
     review_status: raw.review_status as Status,
@@ -55,12 +59,15 @@ export function parseSample(raw: Json, dataset: string, editing: boolean): Sampl
   }
 }
 
-export function saveArgs(sample: Sample, status: SaveStatus): Schema['Functions']['save_sample']['Args'] {
+export function saveArgs(sample: Sample, status: SaveStatus, draft: Draft = sample): Schema['Functions']['save_sample']['Args'] {
   if (!sample.lock_token || sample.approved_at) throw new Error('This sample is read-only.')
+  const existing = new Set(sample.annotations.map(tag => tag.id))
   return {
     p_sample_id: sample.id, p_token: sample.lock_token, p_version: sample.version,
-    p_text: sample.text, p_status: status,
+    p_text: draft.text, p_status: status,
     // Preserve the original order and let the server resolve authorship by tag ID.
-    p_annotations: sample.annotations.map(({ id, start, end, value, label }) => ({ id, start, end, value, label })),
+    p_annotations: draft.annotations.map(({ id, start, end, value, label }) => ({
+      ...(existing.has(id) ? { id } : {}), start, end, value, label,
+    })),
   }
 }

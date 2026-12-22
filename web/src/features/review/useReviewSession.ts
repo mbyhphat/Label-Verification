@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
-import { parseSample, sampleNumber, saveArgs, type Sample, type SaveStatus, type Summary } from './model'
+import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type SaveStatus, type Summary } from './model'
 
 async function release(sample: Pick<Sample, 'id' | 'lock_token'>) {
   if (!sample.lock_token) return
@@ -12,7 +12,7 @@ async function release(sample: Pick<Sample, 'id' | 'lock_token'>) {
   return error
 }
 
-async function open(datasetId: string, viewer: boolean, row?: Summary) {
+async function open(datasetId: string, viewer: boolean, row?: Pick<Summary, 'id' | 'approved_at'>) {
   if (!viewer && !row?.approved_at) {
     const { data, error } = await supabase.rpc('open_sample', {
       p_dataset_id: datasetId, p_sample_id: row?.id,
@@ -140,13 +140,34 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     if (!viewer) refresh()
   }
 
-  async function save(status: SaveStatus, next = false) {
+  async function reconnect() {
+    if (!sample || busy || lock !== 'lost' || viewer) return
+    setBusy(true)
+    try {
+      const reopened = await open(datasetId, false, sample)
+      if (!reopened?.lock_token) throw new Error('This sample is still unavailable. Your changes are kept here.')
+      if (!mounted.current || reopened.version !== sample.version) {
+        await release(reopened)
+        throw new Error('A newer version exists. Copy your changes before reopening this sample.')
+      }
+      held.current = reopened
+      setSample(reopened)
+      setLock('active')
+      setError('')
+    } catch (reason) {
+      setError(formatSupabaseError(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(status: SaveStatus, draft: Draft, next = false) {
     if (!sample || !sample.lock_token || busy || lock !== 'active') return
     if (status === 'draft' && sample.review_status === 'completed'
       && !window.confirm('Move this completed sample back to Draft? It will leave the completed set.')) return
     setError('')
     setBusy(true)
-    const { data, error } = await supabase.rpc('save_sample', saveArgs(sample, status))
+    const { data, error } = await supabase.rpc('save_sample', saveArgs(sample, status, draft))
       .abortSignal(AbortSignal.timeout(20000))
     if (error || !data) {
       if (error && ['lock_required', 'stale_version', 'sample_approved', 'not_allowed'].includes(error.message)) {
@@ -170,5 +191,5 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     }
   }
 
-  return { sample, busy, error, notice, lock, start, close, save }
+  return { sample, busy, error, notice, lock, start, close, save, reconnect }
 }

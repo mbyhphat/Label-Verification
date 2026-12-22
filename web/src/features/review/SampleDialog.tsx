@@ -1,64 +1,152 @@
-import { useEffect, useRef } from 'react'
-import { ArrowRight, Check, LockKeyhole, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useBlocker } from 'react-router-dom'
+import { ArrowRight, Check, LockKeyhole, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { sampleNumber, type Sample } from './model'
+import { AnnotatedText, SourceEditor } from '../annotations/AnnotatedText'
+import { LabelPicker, type SelectionTarget } from '../annotations/LabelPicker'
+import { commit, redo, sameDraft, setTag, undo, type History } from '../annotations/editor'
+import { sampleNumber, type Draft, type Sample, type SaveStatus } from './model'
 import type { useReviewSession } from './useReviewSession'
 
-function AnnotatedText({ sample, userId }: { sample: Sample; userId: string }) {
-  const tags = [...sample.annotations].sort((a, b) => a.start - b.start)
-  return (
-    <div className="review-body">
-      <article className="review-text" aria-label="Sample text">
-        {tags.map((tag, index) => (
-          <span key={tag.id}>
-            {sample.text.slice(tags[index - 1]?.end ?? 0, tag.start)}
-            <mark title={tag.label}>{tag.value}<sup aria-hidden="true">{index + 1}</sup></mark>
-          </span>
-        ))}
-        {sample.text.slice(tags.at(-1)?.end ?? 0)}
-      </article>
-      <section className="review-tags">
-        <h3>Tags ({tags.length})</h3>
-        {!tags.length && <p>No tags in this sample.</p>}
-        <ol>
-          {tags.map(tag => (
-            <li key={tag.id}>
-              <strong>{tag.label}</strong>
-              <div className="whitespace-pre-wrap">{tag.value}</div>
-              <small title={tag.tagged_by ?? undefined}>
-                {tag.tagged_by ? 'Tagged by ' + (tag.tagged_by === userId ? 'you' : tag.tagged_by) : 'Default'}
-              </small>
-            </li>
-          ))}
-        </ol>
-      </section>
-    </div>
-  )
-}
+const discard = 'Discard unsaved changes to this sample?'
 
-export function SampleDialog({ session, userId, viewer }: {
+export function SampleDialog({ session, sample, userId, viewer, labels, onLabel }: {
   session: ReturnType<typeof useReviewSession>
+  sample: Sample
   userId: string
   viewer: boolean
+  labels: string[]
+  onLabel: (label: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { sample, close, save, lock, error, busy, notice } = session
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    element.showModal()
-    return () => element.close()
-  }, [])
-  if (!sample) return null
+  const nextTag = useRef(0)
+  const { close, save, lock, error, busy, notice, reconnect } = session
+  const [history, setHistory] = useState<History>({ past: [], current: sample, future: [] })
+  const [preview, setPreview] = useState<Draft>()
+  const [selected, select] = useState<string>()
+  const [resizing, resize] = useState<string>()
+  const [target, setTarget] = useState<SelectionTarget>()
+  const [copyStatus, setCopyStatus] = useState('')
+  const [warning, warn] = useState('')
+  const draft = history.current
+  const dirty = !sameDraft(sample, draft) || (!!preview && !sameDraft(preview, draft))
   const readOnly = sample.approved_at ? 'Locked by an admin.' : viewer ? 'Viewer access.'
     : !sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
   const reviewer = sample.completed_by ?? sample.updated_by
-  const disabled = busy || lock !== 'active'
-  return (
-    <dialog ref={dialog} aria-labelledby="sample-title" className="sample-dialog" onCancel={event => {
+  const disabled = !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
+
+  useBlocker(() => dirty && !window.confirm(discard))
+  useEffect(() => {
+    if (!dirty) return
+    function protect(event: BeforeUnloadEvent) {
       event.preventDefault()
-      void close()
-    }}>
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', protect)
+    return () => window.removeEventListener('beforeunload', protect)
+  }, [dirty])
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+
+  function reset() {
+    setTarget(undefined)
+    setCopyStatus('')
+    select(undefined)
+    resize(undefined)
+    warn('')
+    window.getSelection()?.removeAllRanges()
+  }
+
+  function update(next: History) {
+    if (busy || readOnly) return
+    setHistory(next)
+    setPreview(undefined)
+    reset()
+  }
+
+  function pick(span: SelectionTarget) {
+    if (busy || readOnly) return
+    warn('')
+    if (resizing) {
+      const current = draft.annotations.find(tag => tag.id === resizing)!
+      update(commit(history, setTag(draft, span, current.label, current.id)))
+      select(current.id)
+    } else {
+      setTarget(span)
+    }
+  }
+
+  function choose(label: string) {
+    if (!target || !labels.includes(label) || busy) return
+    const id = target.id ?? 'local-' + ++nextTag.current
+    update(commit(history, setTag(draft, target, label, id)))
+    select(id)
+    onLabel(label)
+  }
+
+  function remove(id: string) {
+    update(commit(history, { ...draft, annotations: draft.annotations.filter(tag => tag.id !== id) }))
+  }
+
+  async function copyChanges() {
+    const { text, annotations } = preview ?? draft
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({
+        source_text: text,
+        language: sample.language,
+        privacy_mask: annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
+      }, null, 2))
+      setCopyStatus('Copied to clipboard.')
+    } catch {
+      setCopyStatus('Clipboard unavailable. Select and copy your changes manually.')
+    }
+  }
+
+  function requestClose() {
+    if (!busy && (!dirty || window.confirm(discard))) void close()
+  }
+
+  function submit(status: SaveStatus, next = false) {
+    if (!disabled) void save(status, draft, next)
+  }
+
+  function shortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229 || event.altKey || target || readOnly) return
+    const key = event.key.toLowerCase()
+    const command = event.ctrlKey || event.metaKey
+    if (command && key === 's') event.preventDefault()
+    if (busy || preview || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+    if (command && key === 's') submit('draft')
+    else if (command && key === 'enter') {
+      event.preventDefault()
+      if (!event.repeat) submit('completed', true)
+    } else if (command && key === 'z') {
+      event.preventDefault()
+      update(event.shiftKey ? redo(history) : undo(history))
+    } else if (!command && key === 'delete' && selected && !event.repeat) {
+      event.preventDefault()
+      remove(selected)
+    }
+  }
+
+  // A closing native dialog or a removed tag can leave focus on the body.
+  useEffect(() => {
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
+
+  return (
+    <dialog ref={dialog} aria-labelledby="sample-title" className="sample-dialog"
+      onCancel={event => {
+        event.preventDefault()
+        if (target || resizing || selected || warning || !window.getSelection()?.isCollapsed) reset()
+        else if (preview) {
+          if (sameDraft(preview, draft) || window.confirm('Discard text edits?')) setPreview(undefined)
+        } else requestClose()
+      }}>
       <header>
         <div>
           <div className="flex flex-wrap items-center gap-3">
@@ -70,23 +158,49 @@ export function SampleDialog({ session, userId, viewer }: {
             {reviewer && ' · Last reviewed by ' + (reviewer === userId ? 'you' : reviewer)}
           </p>
         </div>
-        <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={close}><X /></Button>
+        <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
       </header>
-      <AnnotatedText sample={sample} userId={userId} />
+      {!readOnly && !preview && <div className="editor-tools">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
+          <PencilLine />Edit text
+        </Button>
+        <Button variant="ghost" size="icon-sm" disabled={busy || !history.past.length} onClick={() => update(undo(history))}
+          title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 /></Button>
+        <Button variant="ghost" size="icon-sm" disabled={busy || !history.future.length} onClick={() => update(redo(history))}
+          title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 /></Button>
+        {resizing ? <>
+          <span>Choose a new text range for this tag.</span>
+          <Button size="sm" variant="outline" onClick={reset}>Cancel</Button>
+        </> : <span>Select text to add a tag.</span>}
+      </div>}
+      {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
+      {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
+        apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
+        : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!readOnly && !busy}
+          selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
+      {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}
+        labels={labels} onPick={choose} dismiss={reset} />}
       {error && <p role="alert" className="review-alert text-destructive">{error}</p>}
       <footer>
         {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly}</p> : <>
           <p role="status" className="text-sm mr-auto">
-            {lock === 'lost' ? 'Session ended. Close and reopen to get the latest version.'
+            {dirty && <strong>Unsaved changes · </strong>}
+            {lock === 'lost' ? 'Session ended.'
               : lock === 'checking' ? 'Checking your session. Saving is paused.'
               : notice || 'Reserved for you'}
           </p>
-          <Button variant="outline" onClick={() => save('draft')} disabled={disabled}>Save draft</Button>
-          <Button variant="outline" onClick={() => save('completed')} disabled={disabled}><Check />Complete</Button>
-          <Button onClick={() => save('completed', true)} disabled={disabled}
-            title="Complete and open the next available pending sample in this dataset">
-            Complete &amp; next <ArrowRight />
-          </Button>
+          {lock === 'lost' ? <>
+            {dirty && <Button variant="ghost" onClick={copyChanges}>Copy changes</Button>}
+            {copyStatus && <span role="status">{copyStatus}</span>}
+            <Button variant="outline" disabled={busy} onClick={reconnect}>Resume review</Button>
+          </> : !preview && <>
+            <Button variant="outline" onClick={() => submit('draft')} disabled={disabled} title="Ctrl+S">Save draft</Button>
+            <Button variant="outline" onClick={() => submit('completed')} disabled={disabled}><Check />Complete</Button>
+            <Button onClick={() => submit('completed', true)} disabled={disabled}
+              title="Complete and open the next pending sample (Ctrl+Enter)">
+              Complete &amp; next <ArrowRight />
+            </Button>
+          </>}
         </>}
       </footer>
     </dialog>

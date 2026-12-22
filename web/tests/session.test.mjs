@@ -42,7 +42,7 @@ test('read-only sessions drop tokens and cannot submit, even when a stale respon
 test('invalid or cross-dataset claims fail closed before review', () => {
   assert.throws(() => parseSample(null, 'd', true))
   for (const patch of [{ dataset_id: 'other' }, { version: null }, { review_status: 'other' },
-    { lock_token: null }, { approved_at: 'now' }, { annotations: {} }, { annotations: [{ ...annotation, end: 4 }] }]) {
+    { lock_token: null }, { approved_at: 'now' }, { annotations: {} }, { annotations: [annotation, annotation] }, { annotations: [{ ...annotation, end: 4 }] }]) {
     assert.throws(() => parseSample({ ...input, ...patch }, 'd', true), /Invalid sample/)
   }
   assert.deepEqual(saveArgs(parseSample({ ...input, annotations: [] }, 'd', true), 'completed').p_annotations, [])

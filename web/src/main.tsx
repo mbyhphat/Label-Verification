@@ -1,13 +1,17 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import { App } from './app/App'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { Loading } from './components/layout/Feedback'
 import './styles/globals.css'
+
+const router = createBrowserRouter([{
+  path: '*',
+  lazy: async () => ({ Component: (await import('./app/App')).App }),
+  HydrateFallback: Loading,
+}])
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <RouterProvider router={router} />
   </StrictMode>,
 )

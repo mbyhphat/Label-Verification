@@ -242,14 +242,67 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .review-text mark { color: var(--ink); background: #c9f4f6; border-bottom: 2px solid var(--complete); }
-  .review-text sup { user-select: none; color: var(--teal); margin-inline: 3px; font-weight: 600; }
-  .review-tags { @apply border-l px-6 py-5; overflow-wrap: anywhere; }
+  .editor-tools {
+    @apply flex flex-wrap gap-1 items-center border-b px-6 py-2 text-sm;
+    background: var(--surface);
+  }
+  .editor-tools span { color: var(--muted); margin-left: 12px; }
+  .review-text mark {
+    color: var(--ink);
+    background: hsl(var(--hue) 65% 91%);
+    border-bottom: 2px solid hsl(var(--hue) 46% 44%);
+    cursor: pointer;
+    box-decoration-break: clone;
+  }
+  .review-text mark::after {
+    content: attr(data-number);
+    vertical-align: super;
+    font-size: .7em;
+    font-weight: 600;
+    line-height: 1;
+    margin-inline: 3px;
+  }
+  .review-text mark[data-active=true] { outline: 2px solid var(--navy); outline-offset: 2px; }
+  .review-text ::selection, .review-text::selection { color: white; background: var(--navy); }
+  .review-tags { @apply border-l px-5 py-4; overflow-wrap: anywhere; }
   .review-tags h3 { @apply font-medium text-lg mb-2; }
   .review-tags ol { @apply list-decimal pl-5; }
-  .review-tags li { @apply py-3 border-t; }
-  .review-tags li::marker { color: var(--teal); font-weight: 600; }
-  .review-tags strong { @apply text-sm; color: var(--navy); }
+  .review-tags li { @apply py-2 border-t pl-2; }
+  .review-tags li::marker { color: var(--navy); font-weight: 600; }
+  .review-tags li[data-active=true] { background: hsl(var(--hue) 65% 95%); }
+  .tag-details { @apply flex flex-col items-start w-full text-left; }
+  .tag-details strong { @apply text-sm; color: var(--navy); }
+  .tag-details strong::before {
+    display: inline-block;
+    content: "";
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    background: hsl(var(--hue) 46% 44%);
+  }
+  .tag-details small { @apply text-sm; }
+  .tag-actions { @apply flex gap-1 mt-1; color: var(--navy); }
+  .tag-actions button:last-child:hover { @apply text-destructive; }
+  .source-editor { @apply flex flex-col gap-3 px-6 py-4 overflow-auto; overflow-wrap: anywhere; }
+  .source-editor textarea { @apply border border-input p-3 text-lg leading-relaxed; min-height: 32svh; }
+  .label-picker {
+    @apply fixed border border-input rounded-sm shadow-lg;
+    width: min(336px, 100vw - 16px);
+    margin: 0;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .label-picker::backdrop { background: transparent; }
+  .label-picker input { border-inline: 0; border-radius: 0; }
+  .label-picker [role=listbox] { max-height: min(240px, 42svh); overflow: auto; }
+  .label-picker [role=option] {
+    @apply w-full flex items-center justify-between gap-2 text-left py-2 px-3 text-sm font-medium;
+    overflow-wrap: anywhere;
+  }
+  .label-picker [aria-selected=true] { background: #c9f4f6; }
+  .label-picker [role=option]:hover { background: var(--surface); }
+  .label-picker kbd { @apply text-xs text-muted-foreground; }
+
   .review-alert { @apply px-6 py-3; }
 
   @media (min-width: 761px) {
@@ -257,6 +310,11 @@
   }
   @media (max-width: 760px) {
     .review-body { display: block; }
+    .editor-tools { padding-inline: 16px; }
+    .editor-tools span { margin-left: 0; }
+    .source-editor { padding: 12px; }
+    .label-picker { top: 8px !important; left: 50% !important; transform: translateX(-50%); }
+    .sample-dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; }
     .review-tags { border-left: 0; border-top: 1px solid var(--line); }
     .sample-dialog header, .sample-dialog footer, .review-text, .review-tags { padding: 16px; }
     .sample-dialog footer { gap: 8px; }
