@@ -225,6 +225,25 @@
   .preview { @apply truncate; }
   .tag-unit { @apply sr-only; }
 
+  .admin-form, .member-row { @apply flex items-center flex-wrap gap-3; }
+  .admin-form input { @apply flex-1 min-w-48 h-10; }
+  .admin-form button { height: 40px; }
+  .admin-form select, .member-row select { text-transform: capitalize; min-width: 128px; }
+  .member-row { @apply py-3; }
+  .member-row code { @apply text-sm break-all mr-auto; }
+  .file-picker {
+    @apply flex items-center gap-3 max-w-lg border border-input rounded-sm px-4 py-3;
+    color: var(--navy);
+  }
+  .file-picker input { min-width: 0; flex: 1; cursor: pointer; }
+  .file-picker input::file-selector-button { color: var(--teal); font-weight: 600; margin-right: 16px; cursor: pointer; }
+  .label-summary summary { @apply inline-flex items-center gap-2 font-medium cursor-pointer; }
+  .label-summary summary span { color: var(--teal); }
+  .label-summary[open] summary svg { transform: rotate(90deg); }
+  .label-summary ul { @apply mt-2 max-h-60 overflow-auto max-w-lg; }
+  .label-summary li { @apply flex items-center gap-3 py-1 border-b text-sm; }
+  .label-summary strong { margin-left: auto; }
+
   @media (max-width: 880px) {
     .login, .shell { display: block; }
     .login-art { display: none; }
@@ -256,6 +275,7 @@
     .sample-row small, .sample-row .status { font-size: 14px; }
     .tag-unit { @apply not-sr-only; }
     .sample-row .preview { @apply line-clamp-2 whitespace-normal; overflow-wrap: anywhere; grid-area: 2 / 1 / 3 / -1; }
+    .member-row code, .admin-form input { flex-basis: 100%; }
     .column-labels { display: none; }
   }
 }

@@ -1,3 +1,4 @@
+import { ImportForm } from '../imports/ImportForm'
 import { PageHeading } from '@/components/layout/PageHeading'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
@@ -14,11 +15,11 @@ function RecentRuns({ kind, scopeId }: { kind: Kind; scopeId: string }) {
     queryFn: async ({ signal }) => {
       if (kind === 'imports') {
         const { data, error } = await supabase.from('import_runs')
-          .select('id,created_at,next_index,sample_count,completed_at')
+          .select('id,created_at,next_index,sample_count,completed_at,datasets(name)')
           .eq('project_id', scopeId).order('created_at', { ascending: false }).limit(50).abortSignal(signal)
         if (error) throw error
-        return data.map(row => ({ ...row, title: row.completed_at ? 'Complete' : 'In progress',
-          summary: formatCount(row.next_index) + ' / ' + formatCount(row.sample_count) }))
+        return data.map(row => ({ ...row, title: row.datasets?.name ?? 'Dataset',
+          summary: (row.completed_at ? 'Complete' : 'Incomplete') + ' · ' + formatCount(row.next_index) + ' / ' + formatCount(row.sample_count) }))
       }
       const { data, error } = await supabase.from('export_batches')
         .select('id,created_at,selection,sample_count')
@@ -29,6 +30,7 @@ function RecentRuns({ kind, scopeId }: { kind: Kind; scopeId: string }) {
   })
   if (query.isPending) return <Loading />
   if (query.isError) return <Failure error={query.error} retry={query.refetch} />
+  if (!query.data.length && kind === 'imports') return null
   if (!query.data.length) return <Empty title={'No ' + kind + ' yet'}>Recent {kind} will appear here.</Empty>
   return (
     <section className="panel divide-y">
@@ -36,7 +38,7 @@ function RecentRuns({ kind, scopeId }: { kind: Kind; scopeId: string }) {
       {query.data.map(row => (
         <div className="list-row flex-wrap" key={row.id}>
           <code title={row.id}>{row.id.slice(0, 8)}</code>
-          <strong className="capitalize">{row.title}</strong>
+          <strong className="break-all">{row.title}</strong>
           <span>{row.summary} samples</span>
           <time className="text-muted-foreground text-sm sm:ml-auto">{new Date(row.created_at).toLocaleString()}</time>
         </div>
@@ -47,6 +49,12 @@ function RecentRuns({ kind, scopeId }: { kind: Kind; scopeId: string }) {
 
 export function Activity({ kind }: { kind: Kind }) {
   const project = useProject()
-  if (kind === 'imports') return <><PageHeading title="Imports" /><RecentRuns kind={kind} scopeId={project.id} /></>
+  if (kind === 'imports') return (
+    <>
+      <PageHeading title="Imports" />
+      <ImportForm />
+      <RecentRuns kind={kind} scopeId={project.id} />
+    </>
+  )
   return <DatasetScope title="Exports">{id => <RecentRuns kind={kind} scopeId={id} />}</DatasetScope>
 }

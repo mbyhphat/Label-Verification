@@ -11,6 +11,7 @@ import { Overview } from '@/features/datasets/Overview'
 import { Datasets } from '@/features/datasets/Datasets'
 import { Review } from '@/features/review/Review'
 import { Activity } from '@/features/projects/Activity'
+import { NewProject } from '@/features/projects/NewProject'
 import { Settings } from '@/features/projects/Settings'
 import { Statistics } from '@/features/statistics/Statistics'
 import { useProject } from '@/features/projects/useProject'
@@ -20,14 +21,14 @@ function AdminOnly() {
   return isAdmin(project.role) ? <Outlet context={project} /> : <Navigate replace to={projectPath(project.id)} />
 }
 
-function ProjectRoute({ projects, email, memoryKey }: { projects: Project[]; email: string; memoryKey: string }) {
+function ProjectRoute({ projects, email, memoryKey, userId }: { userId: string; projects: Project[]; email: string; memoryKey: string }) {
   const { projectId } = useParams()
   const project = selectProject(projects, projectId)
   useEffect(() => {
     if (project) localStorage.setItem(memoryKey, project.id)
   }, [project, memoryKey])
   if (!project) return <Navigate replace to="/" />
-  return <WorkspaceLayout key={project.id} projects={projects} project={project} email={email} />
+  return <WorkspaceLayout userId={userId} key={project.id} projects={projects} project={project} email={email} />
 }
 
 export default function Workspace({ userId, email }: { userId: string; email: string }) {
@@ -41,7 +42,8 @@ export default function Workspace({ userId, email }: { userId: string; email: st
           <Brand />
           {query.isError ? <Failure error={query.error} retry={query.refetch} /> : (
             <Empty title="No active projects">
-              Ask a project owner to add {email} to a workspace.
+              Ask a project owner to add {email} to a workspace. Share your user ID with them.
+              <code className="mt-3 block break-all text-foreground">{userId}</code>
               <Button className="mt-5 block mx-auto" onClick={() => query.refetch()} disabled={query.isFetching}>
                 Check access again
               </Button>
@@ -56,7 +58,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
   const home = selectProject(projects, undefined, localStorage.getItem(memoryKey)) ?? projects[0]
   return (
     <Routes>
-      <Route path="/projects/:projectId" element={<ProjectRoute projects={projects} email={email} memoryKey={memoryKey} />}>
+      <Route path="/projects/:projectId" element={<ProjectRoute userId={userId} projects={projects} email={email} memoryKey={memoryKey} />}>
         <Route index element={<Navigate replace to="overview" />} />
         <Route path="overview" element={<Overview />} />
         <Route path="datasets" element={<Datasets />} />
@@ -65,7 +67,8 @@ export default function Workspace({ userId, email }: { userId: string; email: st
           <Route path="imports" element={<Activity kind="imports" />} />
           <Route path="exports" element={<Activity kind="exports" />} />
           <Route path="statistics" element={<Statistics />} />
-          <Route path="settings" element={<Settings />} />
+          <Route path="new" element={<NewProject userId={userId} />} />
+          <Route path="settings" element={<Settings userId={userId} />} />
         </Route>
         <Route path="*" element={<Navigate replace to="../overview" />} />
       </Route>

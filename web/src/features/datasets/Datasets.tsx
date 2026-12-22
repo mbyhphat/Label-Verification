@@ -1,9 +1,10 @@
 import { ArrowUpRight, Database } from 'lucide-react'
 import { PageHeading } from '@/components/layout/PageHeading'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { Link } from 'react-router-dom'
 import { Empty, Loading, Failure } from '@/components/layout/Feedback'
 import { useProject } from '@/features/projects/useProject'
-import { projectPath } from '@/features/projects/access'
+import { isAdmin, projectPath } from '@/features/projects/access'
 import { useDatasets } from './queries'
 
 export function Datasets() {
@@ -13,7 +14,10 @@ export function Datasets() {
   if (query.isError) return <Failure error={query.error} retry={query.refetch} />
   return (
     <>
-      <PageHeading title="Datasets"><p>{query.data.length} ready</p></PageHeading>
+      <PageHeading title="Datasets">
+        {isAdmin(project.role) && <Link className={buttonVariants()} to={projectPath(project.id, 'imports')}>Import JSON</Link>}
+      </PageHeading>
+      <p>{query.data.length} ready</p>
       {query.data.length ? <div className="panel divide-y">
         {query.data.map(d => (
           <Link className="list-row hover:bg-muted" key={d.id} to={projectPath(project.id) + '?dataset=' + d.id}>

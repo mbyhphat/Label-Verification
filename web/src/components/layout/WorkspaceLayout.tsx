@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
-import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, Database,
-  LayoutDashboard, Menu, X, ScanText, Settings2,
+  LayoutDashboard, Menu, Plus, X, ScanText, Settings2,
 } from 'lucide-react'
 import { SignOut } from '@/features/auth/SignOut'
 import { isAdmin, projectPath, type Project } from '@/features/projects/access'
@@ -21,7 +21,7 @@ const admin = [
   { path: 'settings', label: 'Settings', Icon: Settings2 },
 ]
 
-export function WorkspaceLayout({ project, projects, email }: { project: Project; projects: Project[]; email: string }) {
+export function WorkspaceLayout({ project, projects, email, userId }: { userId: string; project: Project; projects: Project[]; email: string }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -49,7 +49,13 @@ export function WorkspaceLayout({ project, projects, email }: { project: Project
         </div>
         <div id="navigation" className="rail-body" data-open={menuOpen}>
           <div className="switcher">
-            <span className="eyebrow">Project</span>
+            <div className="flex items-center justify-between">
+              <span className="eyebrow">Project</span>
+              {isAdmin(project.role) && <Link className="flex items-center gap-1 mb-2 text-primary text-sm hover:underline"
+                onClick={() => setMenuOpen(false)} to={projectPath(project.id, 'new')}>
+                <Plus size={16} /> New project
+              </Link>}
+            </div>
             <div className="relative">
               <select aria-label="Project" value={project.id}
                 onChange={event => {
@@ -84,6 +90,10 @@ export function WorkspaceLayout({ project, projects, email }: { project: Project
                 <p className="text-xs capitalize">{project.role}</p>
               </div>
             </div>
+            <details className="mb-2 text-sm">
+              <summary className="cursor-pointer">My user ID</summary>
+              <code className="block break-all select-all py-2">{userId}</code>
+            </details>
             <SignOut />
           </div>
         </div>

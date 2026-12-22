@@ -1,5 +1,8 @@
 const hints: Record<string, string> = {
   not_allowed: 'Your account does not have access to this project.',
+  dataset_name_taken: 'This dataset name is already in use. Choose a different name.',
+  source_changed: 'The file changed. Choose the original file to resume.',
+  '23503': 'The selected record was not found. Check the ID and try again.',
   sample_unavailable: 'This sample is locked or no longer available.',
   lock_required: 'Your editing session has expired. Reopen the sample to continue.',
   stale_version: 'This sample has changed. Reload it to see the latest version.',
