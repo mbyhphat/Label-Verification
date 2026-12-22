@@ -220,14 +220,23 @@
   .section-heading + .label-row .bar div { background: var(--complete); }
   .sample-controls { @apply flex items-center gap-2 flex-wrap; }
   .sample-controls [aria-pressed=true] { color: var(--teal); }
-  .sample-history { @apply px-6 overflow-y-auto; overflow-wrap: anywhere; }
-  .sample-history article { @apply py-4 border-b space-y-2; }
-  .sample-history time { @apply text-sm text-muted-foreground; }
-  .sample-history del, .sample-history ins { @apply block p-2 whitespace-pre-wrap; }
-  .sample-history del { background: #fff1ef; }
-  .sample-history ins { background: #e6f8f4; }
-  .tag-comparison { @apply grid gap-3 sm:grid-cols-2 text-sm; }
-  .tag-comparison li { @apply py-1 whitespace-pre-wrap; }
+  .sample-history ol { @apply px-4 pt-4; }
+  .sample-history li { @apply relative pl-5 pb-5; }
+  .sample-history li:not(:last-child)::before {
+    content: '';
+    @apply absolute top-2 h-full border-l;
+    left: 4px;
+  }
+  .sample-history li::after {
+    content: '';
+    @apply absolute left-0 top-1.5 size-[9px] rounded-full bg-link ring-4 ring-white;
+  }
+  .sample-history del, .sample-history ins {
+    @apply px-1 rounded-sm whitespace-pre-wrap;
+    box-decoration-break: clone;
+  }
+  .sample-history del { @apply text-destructive; background: #fff1ef; }
+  .sample-history ins { background: #e6f8f4; color: #126448; text-decoration: none; }
   .export-options { @apply grid gap-8; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .export-options legend { @apply text-2xl font-medium pb-4; }
   .export-options label {
@@ -309,7 +318,8 @@
     cursor: pointer;
     box-decoration-break: clone;
   }
-  .review-text mark::after {
+  .review-text mark:not([role=button]) { cursor: text; }
+  .review-text mark[data-number]::after {
     content: attr(data-number);
     vertical-align: super;
     font-size: .7em;
@@ -319,8 +329,8 @@
   }
   .review-text mark[data-active=true] { outline: 2px solid var(--navy); outline-offset: 2px; }
   .review-text ::selection, .review-text::selection { color: white; background: var(--navy); }
-  .review-tags { @apply border-l; overflow-wrap: anywhere; }
-  .review-tags h3 {
+  .review-tags, .sample-history { @apply border-l; overflow-wrap: anywhere; }
+  .review-tags h3, .sample-history h3 {
     @apply flex items-center gap-2 text-base font-semibold px-4 py-3 border-b bg-white sticky top-0 z-10;
   }
   .review-tags h3 span { color: var(--teal); }
@@ -371,7 +381,7 @@
   .review-alert { @apply px-6 py-3; }
 
   @media (min-width: 761px) {
-    .review-text, .review-tags { overflow-y: auto; overscroll-behavior: contain; }
+    .review-text, .review-tags, .sample-history { overflow-y: auto; overscroll-behavior: contain; }
     .review-body { height: min(56svh, 640px); }
   }
   @media (max-width: 760px) {
@@ -381,9 +391,9 @@
     .source-editor { padding: 12px; }
     .label-picker { top: 8px !important; left: 50% !important; transform: translateX(-50%); }
     .sample-dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; }
-    .review-tags { border-left: 0; border-top: 1px solid var(--line); }
+    .review-tags, .sample-history { border-left: 0; border-top: 1px solid var(--line); }
     .sample-dialog header, .sample-dialog footer, .review-text { padding: 12px 16px; }
-    .review-tags h3 { position: static; }
+    .review-tags h3, .sample-history h3 { position: static; }
     .editor-tools .selection-hint { display: none; }
     .sample-dialog footer { gap: 8px; }
     .sample-dialog footer p { width: 100%; }

@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
-import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type SaveStatus, type Summary } from './model'
+import { sameDraft } from '../annotations/editor'
+import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type Summary } from './model'
+
+type SampleRow = Pick<Summary, 'id' | 'approved_at'>
 
 async function release(sample: Pick<Sample, 'id' | 'lock_token'>) {
   if (!sample.lock_token) return
@@ -12,7 +15,7 @@ async function release(sample: Pick<Sample, 'id' | 'lock_token'>) {
   return error
 }
 
-async function open(datasetId: string, viewer: boolean, row?: Pick<Summary, 'id' | 'approved_at'>) {
+async function open(datasetId: string, viewer: boolean, row?: SampleRow) {
   if (!viewer && !row?.approved_at) {
     const { data, error } = await supabase.rpc('open_sample', {
       p_dataset_id: datasetId, p_sample_id: row?.id,
@@ -102,7 +105,7 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     }
   }, [sample, busy, lock])
 
-  async function start(row?: Summary, previous = '') {
+  async function start(row?: SampleRow, previous = '') {
     setError('')
     setNotice(previous)
     setBusy(true)
@@ -117,12 +120,37 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
         refresh()
         return
       }
+      // Keep the current sample reserved until its replacement opens successfully.
+      const leaving = held.current
       held.current = opened
+      if (leaving && await release(leaving)) {
+        setError('Could not confirm release of the previous sample. Its lock expires automatically.')
+      }
       setLock('active')
       setSample(opened)
     } catch (reason) {
       setError(formatSupabaseError(reason))
       if (previous) refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function move(direction: -1 | 1) {
+    if (!sample || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const query = supabase.from('samples').select('id,approved_at').eq('dataset_id', datasetId)
+      const adjacent = direction === 1
+        ? query.gt('sample_index', sample.sample_index)
+        : query.lt('sample_index', sample.sample_index)
+      const { data, error } = await adjacent.order('sample_index', { ascending: direction === 1 })
+        .limit(1).abortSignal(AbortSignal.timeout(20000)).maybeSingle()
+      if (error) throw error
+      if (data && mounted.current) await start(data)
+    } catch (reason) {
+      setError(formatSupabaseError(reason))
     } finally {
       setBusy(false)
     }
@@ -187,15 +215,16 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     refresh(true)
   }
 
-  async function save(status: SaveStatus, draft: Draft, next = false) {
+  async function complete(draft: Draft) {
     if (!sample || !sample.lock_token || busy || lock !== 'active') return
-    if (status === 'draft' && sample.review_status === 'completed'
-      && !window.confirm('Move this completed sample back to Draft? It will leave the completed set.')) return
     setError('')
     setBusy(true)
-    const { data, error } = await supabase.rpc('save_sample', saveArgs(sample, status, draft))
-      .abortSignal(AbortSignal.timeout(20000))
-    if (error || !data) {
+    const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
+    const result = unchanged
+      ? { error: await release(sample) }
+      : await supabase.rpc('save_sample', saveArgs(sample, 'completed', draft)).abortSignal(AbortSignal.timeout(20000))
+    const { error } = result
+    if (error || ('data' in result && !result.data)) {
       if (error && ['lock_required', 'stale_version', 'sample_approved', 'not_allowed'].includes(error.message)) {
         setLock('lost')
       } else {
@@ -203,20 +232,16 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
       }
       setError(formatSupabaseError(error))
       setBusy(false)
-      refresh(true)
+      refresh(!unchanged)
       return
     }
     held.current = null
-    const message = sampleNumber(sample.sample_index) + (status === 'draft' ? ' saved as draft.' : ' completed.')
     setSample(null)
-    // Complete & next keeps the queue hidden. Refresh once when the reviewer returns.
-    refresh(true, next && mounted.current)
-    if (next && mounted.current) await start(undefined, message)
-    else {
-      setNotice(message)
-      setBusy(false)
-    }
+    // Refresh the queue once when the reviewer returns.
+    refresh(!unchanged, mounted.current)
+    const message = sampleNumber(sample.sample_index) + (unchanged ? ' unchanged.' : ' completed.')
+    if (mounted.current) await start(undefined, message)
   }
 
-  return { sample, busy, error, notice, lock, start, close, save, reconnect, manage }
+  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage }
 }

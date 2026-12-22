@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { ArrowRight, Check, History as HistoryIcon, Keyboard, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { Check, History as HistoryIcon, Keyboard, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AnnotatedText, SourceEditor } from '../annotations/AnnotatedText'
 import { LabelPicker, type SelectionTarget } from '../annotations/LabelPicker'
 import { commit, redo, sameDraft, setTag, undo, type History } from '../annotations/editor'
-import { sampleNumber, type Draft, type Sample, type SaveStatus } from './model'
+import { sampleNumber, type Draft, type Sample } from './model'
 import { isAdmin } from '../projects/access'
 import { useProject } from '../projects/useProject'
 import { ReviewerId } from './ReviewerId'
@@ -34,8 +34,9 @@ function SampleActions({ sample, manage, disabled }: {
 }
 
 const shortcuts = [
-  ['Save draft', 'Ctrl S'],
-  ['Complete & next', 'Ctrl Enter'],
+  ['Previous sample', '←'],
+  ['Next sample', '→'],
+  ['Complete & next', 'Enter'],
   ['Undo', 'Ctrl Z'],
   ['Redo', 'Ctrl Shift Z'],
   ['Remove selected tag', 'Delete'],
@@ -58,7 +59,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   const dialog = useRef<HTMLDialogElement>(null)
   const help = useRef<HTMLDialogElement>(null)
   const nextTag = useRef(0)
-  const { close, save, lock, error, busy, notice, reconnect } = session
+  const { close, complete, move, lock, error, busy, notice, reconnect } = session
   const [history, setHistory] = useState<History>({ past: [], current: sample, future: [] })
   const [preview, setPreview] = useState<Draft>()
   const [selected, select] = useState<string>()
@@ -86,6 +87,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
+    element.focus({ preventScroll: true })
     return () => element.close()
   }, [])
 
@@ -143,26 +145,31 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
     }
   }
 
-  function requestClose() {
-    if (!busy && (!dirty || window.confirm(discard))) void close()
+  function canLeave() {
+    return !busy && (!dirty || window.confirm(discard))
   }
 
-  function submit(status: SaveStatus, next = false) {
-    if (!disabled) void save(status, draft, next)
+  function requestClose() {
+    if (canLeave()) void close()
   }
 
   function shortcut(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229 || event.altKey || target || showHistory || readOnly) return
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || target || showHistory) return
     const key = event.key.toLowerCase()
     const command = event.ctrlKey || event.metaKey
-    if (command && key === 's') event.preventDefault()
-    if (help.current?.open) return
-    if (busy || preview || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
-    if (!command && key === '?') help.current?.showModal()
-    else if (command && key === 's') submit('draft')
-    else if (command && key === 'enter') {
+    if (help.current?.open || busy || preview || resizing) return
+    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'))) return
+    if (!command && !event.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
       event.preventDefault()
-      if (!event.repeat) submit('completed', true)
+      if (!event.repeat && canLeave()) void move(key === 'arrowleft' ? -1 : 1)
+      return
+    }
+    if (readOnly) return
+    if (!command && key === '?') help.current?.showModal()
+    else if (key === 'enter' && !event.shiftKey) {
+      if (!command && event.target instanceof HTMLElement && event.target.closest('button, a, [role="button"]')) return
+      event.preventDefault()
+      if (!event.repeat && !disabled) void complete(draft)
     } else if (command && key === 'z') {
       event.preventDefault()
       update(event.shiftKey ? redo(history) : undo(history))
@@ -195,22 +202,22 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             <span className={'status capitalize ' + sample.review_status}>{sample.review_status}</span>
           </div>
           <p className="text-sm mt-1">
-            {sample.language} · Version {sample.version}
+            {sample.language}
             {reviewer && <> · Last reviewed by <ReviewerId id={reviewer} userId={userId} /></>}
           </p>
         </div>
         <div className="sample-controls">
           <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
             onClick={() => { reset(); setShowHistory(!showHistory) }}>
-            <HistoryIcon />{showHistory ? 'Back to sample' : 'History'}
+            <HistoryIcon />{showHistory ? 'Back to tags' : 'History'}
           </Button>
           {admin && !showHistory && <SampleActions sample={sample} manage={session.manage}
             disabled={busy || lock !== 'active' || dirty || !!preview || !!resizing} />}
           <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
         </div>
       </header>
-      {showHistory ? <SampleHistory sampleId={sample.id} userId={userId} /> : <>
-        {!readOnly && !preview && <div className="editor-tools">
+      <>
+        {!showHistory && !readOnly && !preview && <div className="editor-tools">
           <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
             <PencilLine />Edit text
           </Button>
@@ -220,7 +227,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 /></Button>
           {resizing ? <>
             <span>Choose a new text range for this tag.</span>
-            <Button size="sm" variant="outline" onClick={reset}>Cancel</Button>
+            <Button size="sm" variant="outline" onClick={reset}>Cancel reselection</Button>
           </> : <span className="selection-hint">Select text to add a tag.</span>}
           <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)" onClick={() => help.current?.showModal()}><Keyboard /></Button>
@@ -244,13 +251,14 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
         {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
         {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
           apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
-          : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!readOnly && !busy}
+          : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!showHistory && !readOnly && !busy}
+            historyPanel={showHistory ? <SampleHistory sampleId={sample.id} userId={userId} /> : null}
             selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
         {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}
           labels={labels} onPick={choose} dismiss={reset} />}
-      </>}
+      </>
       {error && <p role="alert" className="review-alert text-destructive">{error}</p>}
-      <footer>
+      {(!showHistory || dirty || lock !== 'active') && <footer>
         {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly}</p> : <>
           <p role="status" className="text-sm mr-auto">
             {dirty && <strong>Unsaved changes · </strong>}
@@ -263,15 +271,14 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             {copyStatus && <span role="status">{copyStatus}</span>}
             <Button variant="outline" disabled={busy} onClick={reconnect}>Resume review</Button>
           </> : !preview && !showHistory && <>
-            <Button variant="outline" onClick={() => submit('draft')} disabled={disabled} title="Ctrl+S">Save draft</Button>
-            <Button variant="outline" onClick={() => submit('completed')} disabled={disabled}><Check />Complete</Button>
-            <Button onClick={() => submit('completed', true)} disabled={disabled}
-              title="Complete and open the next pending sample (Ctrl+Enter)">
-              Complete &amp; next <ArrowRight />
+            <Button variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
+            <Button onClick={() => complete(draft)} disabled={disabled}
+              title="Complete and open the next pending sample (Enter)">
+              <Check />Complete
             </Button>
           </>}
         </>}
-      </footer>
+      </footer>}
     </dialog>
   )
 }

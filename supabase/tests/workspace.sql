@@ -114,6 +114,17 @@ begin
   assert (public.create_export_batch(dataset,'completed')).sample_count = 1;
   perform set_config('request.jwt.claim.sub', bob::text, true);
   token := (public.open_sample(dataset, sample) ->> 'lock_token')::uuid;
+  -- A second reviewer submitting unchanged tags without their server metadata
+  -- must release the lock without taking credit or writing another event.
+  assert public.save_sample(sample, token, 2, '🌿 An An',
+    (select jsonb_agg(value - array['origin','tagged_by','tagged_at'] order by ord)
+     from jsonb_array_elements(spans) with ordinality as tags(value, ord)), 'completed') = edited;
+  assert (select count(*) from public.audit_events where sample_id = sample) = 1;
+  begin
+    perform public.save_sample(sample, token, 2, '🌿 An An', spans, 'completed');
+    raise exception 'released token reused';
+  exception when raise_exception then assert sqlerrm = 'lock_required'; end;
+  token := (public.open_sample(dataset, sample) ->> 'lock_token')::uuid;
   spans := jsonb_set(spans, '{1,label}', '"PERSON"');
   edited := public.save_sample(sample, token, 2, '🌿 An An', spans, 'draft');
   assert edited ->> 'completed_by' is null;

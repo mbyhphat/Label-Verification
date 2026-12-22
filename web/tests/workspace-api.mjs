@@ -32,6 +32,10 @@ export async function installApi(page, t) {
       case 'datasets':
         return rows('select id, name, ready_at from datasets where project_id=$1 and ready_at is not null order by ready_at desc', [project])
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
+      case 'audit_events':
+        return rows(`select id, action, actor_id, changes, created_at from audit_events
+          where sample_id=$1 and ($2::bigint is null or id < $2) order by id desc limit 21`,
+          [param('sample_id'), param('id')])
       case 'import_runs':
         return rows(`select r.*, json_build_object('name', d.name) as datasets
           from import_runs r join datasets d on r.dataset_id=d.id
@@ -47,6 +51,12 @@ export async function installApi(page, t) {
           body.p_dataset_id, body.p_status ?? null, body.p_label ?? null, body.p_search ?? null,
           body.p_reviewer ?? null, body.p_after, body.p_limit,
         ])
+      case 'samples': {
+        const next = param('order') === 'sample_index.asc'
+        return rows(`select id, approved_at from samples where dataset_id=$1
+          and sample_index ${next ? '>' : '<'} $2 order by sample_index ${next ? 'asc' : 'desc'} limit 1`,
+          [dataset, param('sample_index')])
+      }
       case 'open_sample': return scalar('select open_sample($1,$2)', [body.p_dataset_id, body.p_sample_id ?? null])
       case 'release_sample_lock': return scalar('select release_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
       case 'renew_sample_lock': return scalar('select renew_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
@@ -82,7 +92,7 @@ export async function installApi(page, t) {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     calls.push(key)
     try {
-      const json = await respond(key, name => url.searchParams.get(name)?.slice(3) ?? null, request.postDataJSON())
+      const json = await respond(key, name => url.searchParams.get(name)?.replace(/^(eq|gt|lt)\./, '') ?? null, request.postDataJSON())
       await route.fulfill({ headers, json })
     } catch (error) {
       errors.push(key + ': ' + error.message)

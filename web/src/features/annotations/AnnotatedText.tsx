@@ -1,4 +1,4 @@
-import { Fragment, useRef, type CSSProperties } from 'react'
+import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Pencil, ScanText, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { checkSelection, editText, tagAuthor, validText } from './editor'
@@ -45,6 +45,7 @@ type Props = {
   draft: Draft
   userId: string
   editable: boolean
+  historyPanel?: ReactNode
   selected?: string
   resizing?: string
   select: (id: string) => void
@@ -54,7 +55,7 @@ type Props = {
   warn: (message: string) => void
 }
 
-export function AnnotatedText({ original, draft, userId, editable, selected, resizing, select, resize, remove, pick, warn }: Props) {
+export function AnnotatedText({ original, draft, userId, editable, historyPanel, selected, resizing, select, resize, remove, pick, warn }: Props) {
   const text = useRef<HTMLElement>(null)
   const tags = [...draft.annotations].sort((a, b) => a.start - b.start)
 
@@ -90,7 +91,8 @@ export function AnnotatedText({ original, draft, userId, editable, selected, res
         {tags.map((tag, index) => (
           <Fragment key={tag.id}>
             {draft.text.slice(tags[index - 1]?.end ?? 0, tag.start)}
-            <mark id={'mark-' + tag.id} style={color(tag.label)} data-number={index + 1} data-active={selected === tag.id}
+            {historyPanel ? <mark style={color(tag.label)} title={tag.label}>{tag.value}</mark>
+              : <mark id={'mark-' + tag.id} style={color(tag.label)} data-number={index + 1} data-active={selected === tag.id}
               title={tag.label} tabIndex={0} role="button" aria-label={tag.label + ' — ' + tag.value}
               onClick={() => { if (window.getSelection()?.isCollapsed) highlight(tag, 'row') }}
               onKeyDown={event => {
@@ -98,12 +100,12 @@ export function AnnotatedText({ original, draft, userId, editable, selected, res
                   event.preventDefault()
                   highlight(tag, 'row')
                 }
-              }}>{tag.value}</mark>
+              }}>{tag.value}</mark>}
           </Fragment>
         ))}
         {draft.text.slice(tags.at(-1)?.end ?? 0)}
       </article>
-      <section className="review-tags">
+      {historyPanel ?? <section className="review-tags">
         <h3>Tags <span>{tags.length}</span></h3>
         {!tags.length && <p>No tags in this sample.</p>}
         <ol>
@@ -130,7 +132,7 @@ export function AnnotatedText({ original, draft, userId, editable, selected, res
             )
           })}
         </ol>
-      </section>
+      </section>}
     </div>
   )
 }
