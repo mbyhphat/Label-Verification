@@ -1,4 +1,4 @@
-project_id = "pii-verification"
+project_id = "annotation-workspace"
 
 [functions.import-dataset]
 verify_jwt = true
