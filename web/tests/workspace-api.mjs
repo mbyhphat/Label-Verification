@@ -53,8 +53,7 @@ export async function installApi(page, t) {
         await existingUser(invite.email)
         return { created: true }
       }
-      case 'project_invitation':
-        return first('select * from project_invitation($1,$2)', [body.p_id, body.p_accept])
+      case 'accept_invite_link': return scalar('select accept_invite_link($1)', [body.p_token])
       case 'projects': return rows('select id, name from projects')
       case 'project_members': return rows('select * from project_members where $1::uuid is null or user_id=$1', [param('user_id')])
       case 'project_labels': return rows('select label from project_labels where project_id=$1 order by label', [project])
@@ -108,8 +107,8 @@ export async function installApi(page, t) {
       case 'release_sample_lock': return scalar('select release_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
       case 'renew_sample_lock': return scalar('select renew_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
       case 'save_sample':
-        return scalar('select save_sample($1,$2,$3,$4,$5,$6)', [
-          body.p_sample_id, body.p_token, body.p_version, body.p_text, JSON.stringify(body.p_annotations), body.p_status,
+        return scalar('select save_sample($1,$2,$3,$4,$5)', [
+          body.p_sample_id, body.p_token, body.p_version, body.p_text, JSON.stringify(body.p_annotations),
         ])
       case 'manage_open_sample':
         return scalar('select manage_open_sample($1,$2,$3,$4)',

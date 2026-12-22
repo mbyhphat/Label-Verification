@@ -1,7 +1,7 @@
 -- Fresh installations only. All writes go through the workspace RPCs.
 create schema if not exists private;
 create type public.project_role as enum ('owner', 'admin', 'reviewer', 'viewer');
-create type public.review_status as enum ('pending', 'draft', 'completed');
+create type public.review_status as enum ('pending', 'completed');
 create type public.export_selection as enum ('all', 'completed', 'approved', 'new_approved', 'remaining');
 
 create table public.projects (

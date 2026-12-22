@@ -9,7 +9,6 @@ const hints: Record<string, string> = {
   account_exists: 'This account already exists. Sign in with your password.',
   signup_failed: 'Account creation failed. Try again or contact your admin.',
   invitation_unavailable: 'This invitation has expired, was canceled or belongs to another account. Ask for a new invitation if needed.',
-  password_required: 'Create a password before joining this project.',
   not_allowed: 'Your account does not have access to this project.',
   dataset_name_taken: 'This dataset name is already in use. Choose a different name.',
   source_changed: 'The file changed. Choose the original file to resume.',

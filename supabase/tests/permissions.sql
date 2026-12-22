@@ -50,7 +50,7 @@ begin
   perform set_config('request.jwt.claim.sub',viewer_id::text,true);
   assert not exists(select id from public.samples where dataset_id = run.dataset_id);
   begin
-    perform public.save_sample(item_id,token,1,'Text','[]','completed');
+    perform public.save_sample(item_id,token,1,'Text','[]');
     raise exception 'removed member saved';
   exception when raise_exception then assert sqlerrm = 'not_allowed'; end;
   reset role;

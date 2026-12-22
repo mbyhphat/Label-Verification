@@ -22,6 +22,7 @@ declare
   stats jsonb;
 begin
   insert into auth.users(id) values (owner_id), (alice), (bob), (outsider);
+  assert enum_range(null::review_status)::text = '{pending,completed}';
   project := private.bootstrap_project(owner_id, 'Test');
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   set local role authenticated;
@@ -99,10 +100,10 @@ begin
   assert (select count(*) from public.audit_events where dataset_id = dataset) = 1;
   perform set_config('request.jwt.claim.sub', alice::text, true);
   begin
-    perform public.save_sample(sample, token, 2, '🌿 An An', spans,'completed');
+    perform public.save_sample(sample, token, 2, '🌿 An An', spans);
     raise exception 'stale write';
   exception when raise_exception then assert sqlerrm = 'stale_version'; end;
-  edited := public.save_sample(sample, token, 1, '🌿 An An', spans,'completed');
+  edited := public.save_sample(sample, token, 1, '🌿 An An', spans);
   assert edited ->> 'completed_by' = alice::text;
   assert edited ->> 'approved_at' is null;
   begin
@@ -118,15 +119,15 @@ begin
   -- must release the lock without taking credit or writing another event.
   assert public.save_sample(sample, token, 2, '🌿 An An',
     (select jsonb_agg(value - array['origin','tagged_by','tagged_at'] order by ord)
-     from jsonb_array_elements(spans) with ordinality as tags(value, ord)), 'completed') = edited;
+     from jsonb_array_elements(spans) with ordinality as tags(value, ord))) = edited;
   assert (select count(*) from public.audit_events where sample_id = sample) = 1;
   begin
-    perform public.save_sample(sample, token, 2, '🌿 An An', spans, 'completed');
+    perform public.save_sample(sample, token, 2, '🌿 An An', spans);
     raise exception 'released token reused';
   exception when raise_exception then assert sqlerrm = 'lock_required'; end;
   token := (public.open_sample(dataset, sample) ->> 'lock_token')::uuid;
   spans := jsonb_set(spans, '{1,label}', '"PERSON"');
-  edited := public.save_sample(sample, token, 2, '🌿 An An', spans, 'completed');
+  edited := public.save_sample(sample, token, 2, '🌿 An An', spans);
   assert edited ->> 'completed_by' = bob::text;
   assert edited #>> '{annotations,0,origin}' = 'import';
   assert edited #>> '{annotations,1,tagged_by}' = bob::text;
@@ -137,7 +138,7 @@ begin
   spans := edited -> 'annotations';
   spans := jsonb_set(jsonb_set(spans,'{0,start}','4'),'{0,end}','6');
   spans := jsonb_set(jsonb_set(spans,'{1,start}','7'),'{1,end}','9');
-  edited := public.save_sample(sample, token, 3, '!🌿 An An', spans, 'completed');
+  edited := public.save_sample(sample, token, 3, '!🌿 An An', spans);
   assert edited #>> '{annotations,1,tagged_by}' = bob::text;
   assert (select changes ->> 'added_text' from public.audit_events where sample_id = sample order by id desc limit 1) = '!';
   assert (select count(*) from public.audit_events where sample_id = sample) = 3;

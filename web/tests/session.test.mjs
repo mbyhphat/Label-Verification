@@ -23,7 +23,7 @@ test('a review saves the exact version, token and ordered spans without author m
   const sample = parseSample(input, 'd', true)
   assert.equal(sample.annotations[0].tagged_by, 'reviewer')
   assert.deepEqual(saveArgs(sample), {
-    p_sample_id: 's', p_version: 4, p_token: 'lease', p_text: input.text, p_status: 'completed',
+    p_sample_id: 's', p_version: 4, p_token: 'lease', p_text: input.text,
     p_annotations: [
       { id: 't2', label: 'NAME', value: 'An', start: 6, end: 8 },
       { id: 't1', label: 'NAME', value: 'An', start: 3, end: 5 },

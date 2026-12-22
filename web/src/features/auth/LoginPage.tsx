@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Brand } from '@/components/layout/Feedback'
 
-export function LoginPage({ invited = false }: { invited?: boolean }) {
+export function LoginPage() {
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -35,9 +35,7 @@ export function LoginPage({ invited = false }: { invited?: boolean }) {
         <form onSubmit={submit} className="mx-auto w-full max-w-sm space-y-6">
           <div>
             <h1 className="mb-2">Sign in</h1>
-            <p>{invited
-              ? 'Sign in with the invited email or ask your admin for a new invite link.'
-              : 'New here? Open the invite link shared by your project admin.'}</p>
+            <p>New here? Open the invite link shared by your project admin.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="email">Email address</Label>

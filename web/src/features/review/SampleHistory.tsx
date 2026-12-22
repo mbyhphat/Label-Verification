@@ -13,20 +13,15 @@ export function SampleHistory({ sampleId, userId }: { sampleId: string; userId: 
     staleTime: 0,
     initialPageParam: null as number | null,
     queryFn: async ({ pageParam, signal }) => {
-      let cursor = pageParam
-      // Skip whole pages of legacy completions without losing the pagination cursor.
-      while (true) {
-        let request = supabase.from('audit_events').select('id,action,actor_id,changes,created_at')
-          .eq('sample_id', sampleId).order('id', { ascending: false }).limit(21)
-        if (cursor !== null) request = request.lt('id', cursor)
-        const { data, error } = await request.abortSignal(signal)
-        if (error) throw error
-        const events = data.slice(0, 20).map(event => ({
-          ...event, items: describeChanges(event.action, event.changes),
-        })).filter(event => event.items.length)
-        cursor = data.length > 20 ? data[19].id : null
-        if (events.length || cursor === null) return { events, cursor }
-      }
+      let request = supabase.from('audit_events').select('id,action,actor_id,changes,created_at')
+        .eq('sample_id', sampleId).order('id', { ascending: false }).limit(21)
+      if (pageParam !== null) request = request.lt('id', pageParam)
+      const { data, error } = await request.abortSignal(signal)
+      if (error) throw error
+      const events = data.slice(0, 20).map(event => ({
+        ...event, items: describeChanges(event.action, event.changes),
+      }))
+      return { events, cursor: data.length > 20 ? data[19].id : null }
     },
     getNextPageParam: page => page.cursor,
   })

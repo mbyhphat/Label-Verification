@@ -28,7 +28,7 @@ begin
     perform public.manage_open_sample(sample, token, 1, 'delete');
     raise exception 'reviewer deleted sample';
   exception when raise_exception then assert sqlerrm = 'lock_required'; end;
-  perform public.save_sample(sample, token, 1, 'one', '[]', 'completed');
+  perform public.save_sample(sample, token, 1, 'one', '[]');
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   assert (select count(*) from public.daily_completions(run.dataset_id,'Asia/Ho_Chi_Minh')) = 14;

@@ -1,8 +1,5 @@
 project_id = "annotation-workspace"
 
-[functions.import-dataset]
-verify_jwt = true
-
 [functions.invite-member]
 # First-time signup validates the invite token before creating an account.
 verify_jwt = false

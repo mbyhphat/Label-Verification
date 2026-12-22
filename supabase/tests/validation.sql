@@ -43,7 +43,7 @@ begin
   token := (public.open_sample(run.dataset_id,sid) ->> 'lock_token')::uuid;
   perform public.release_sample_lock(sid,old_token);
   begin
-    perform public.save_sample(sid,old_token,1,'🌿 An','[]','completed');
+    perform public.save_sample(sid,old_token,1,'🌿 An','[]');
     raise exception 'stale session saved';
   exception when raise_exception then assert sqlerrm = 'lock_required'; end;
   foreach invalid in array array[
@@ -53,7 +53,7 @@ begin
     jsonb_build_array(span || jsonb_build_object('id',gen_random_uuid()))
   ] loop
     begin
-      perform public.save_sample(sid,token,1,'🌿 An',invalid,'completed');
+      perform public.save_sample(sid,token,1,'🌿 An',invalid);
       raise exception 'invalid span accepted';
     exception when raise_exception then
       assert sqlerrm in ('overlap_or_invalid_range','annotation_text_mismatch','unknown_label: UNKNOWN',
@@ -61,7 +61,7 @@ begin
     end;
   end loop;
   item := public.save_sample(sid,token,1,'🌿 An',
-    jsonb_build_array(span || '{"origin":"import","tagged_by":"someone else"}'::jsonb),'completed');
+    jsonb_build_array(span || '{"origin":"import","tagged_by":"someone else"}'::jsonb));
   assert item #>> '{annotations,0,origin}' = 'manual';
   assert item #>> '{annotations,0,tagged_by}' = actor::text;
   assert (select count(*) from public.audit_events where sample_id = sid) = 1;

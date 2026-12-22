@@ -112,7 +112,7 @@ test('Import, page through samples, edit, complete, lock and export', async t =>
   await text('Top labels').waitFor()
 
   const review = await page.getByRole('link', { name: 'Review', exact: true }).getAttribute('href')
-  await page.goto(new URL(review.split('?')[0] + '?status=draft', page.url()).href)
+  await page.goto(new URL(review.split('?')[0] + '?status=pending', page.url()).href)
   await text('#00001').waitFor()
   await page.getByLabel('Filter by reviewer').getByRole('option', { name: 'An Nguyễn' }).waitFor({ state: 'attached' })
   const filters = page.getByRole('group', { name: 'Filter by status' })

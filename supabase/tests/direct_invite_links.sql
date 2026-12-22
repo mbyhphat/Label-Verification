@@ -13,7 +13,7 @@ begin
     (owner_id, 'admin@example.org', now()), (other_user, 'other@example.org', now());
   project := private.bootstrap_project(owner_id, 'Direct invitations');
   assert not has_function_privilege('anon','public.create_invite_link(uuid,text,public.project_role)','execute');
-  assert not has_function_privilege('authenticated','private.project_invitation(uuid,boolean)','execute');
+  assert not has_function_privilege('anon','public.accept_invite_link(uuid)','execute');
   assert not has_column_privilege('authenticated','public.project_invitations','link_hash','select');
 
   set local role authenticated;
@@ -32,26 +32,26 @@ begin
   select * into strict info from public.inspect_invite_link(token);
   assert not info.account_exists and info.email = 'first@example.org' and info.role = 'reviewer';
   reset role;
-  insert into auth.users(id,email,email_confirmed_at,encrypted_password)
-    values (recipient, 'first@example.org', now(), 'test');
+  insert into auth.users(id,email,email_confirmed_at)
+    values (recipient, 'first@example.org', now());
   set local role service_role;
   assert (select account_exists from public.inspect_invite_link(token));
   set local role authenticated;
   begin
-    perform public.project_invitation(token, true);
+    perform public.accept_invite_link(token);
     raise exception 'accepted by inviter';
   exception when raise_exception then assert sqlerrm = 'invitation_unavailable'; end;
   perform set_config('request.jwt.claim.sub', recipient::text, true);
   begin
-    perform public.project_invitation(row_id, true);
+    perform public.accept_invite_link(row_id);
     raise exception 'accepted using public row ID';
   exception when raise_exception then assert sqlerrm = 'invitation_unavailable'; end;
   assert not exists (select from public.projects);
-  perform public.project_invitation(token, true);
+  assert public.accept_invite_link(token) = project;
   assert (select role from public.project_members where user_id = recipient) = 'reviewer';
   assert not exists (select from public.inspect_invite_link(token));
   begin
-    perform public.project_invitation(token, true);
+    perform public.accept_invite_link(token);
     raise exception 'link reused';
   exception when raise_exception then assert sqlerrm = 'invitation_unavailable'; end;
 

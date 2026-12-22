@@ -102,7 +102,7 @@ begin
     from samples)=before_samples;
   assert (select count(*) from audit_events)=before_events;
   saved := open_sample(run.dataset_id);
-  perform save_sample((saved->>'id')::uuid,(saved->>'lock_token')::uuid,1,'Edited source','[]','completed');
+  perform save_sample((saved->>'id')::uuid,(saved->>'lock_token')::uuid,1,'Edited source','[]');
   assert calibration_items(rid)->0->>'text'='An';
   assert jsonb_array_length(calibration_items(rid)->0->'original')=1;
   rid := configure_calibration(run.dataset_id,'Manual','',1,'{}','{0}',members,true);

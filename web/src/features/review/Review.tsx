@@ -26,7 +26,7 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
   const { state } = useLocation()
   const tools = useRef<HTMLDivElement>(null)
   const requestedStatus = params.get('status')
-  const status = requestedStatus === 'draft' ? 'pending' : statuses.find(value => value === requestedStatus)
+  const status = statuses.find(value => value === requestedStatus)
   const raw = Number(params.get('after') ?? -1)
   const after = Number.isSafeInteger(raw) && raw >= -1 && raw <= 2147483647 ? raw : -1
   const previous: number[] = after >= 0 && Array.isArray(state?.cursors) ? state.cursors : []

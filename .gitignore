@@ -210,3 +210,6 @@ marimo/_lsp/
 # Claude
 CLAUDE.md
 .claude/
+
+# Local SQL Editor scripts
+/*.tmp.sql

@@ -9,7 +9,7 @@ export async function sqlFiles(directory) {
     .map(name => ({ name, url: new URL(name, dir) }))
 }
 
-export async function freshDatabase(t, migrations) {
+export async function freshDatabase(t) {
   const db = new PGlite()
   t.after(() => db.close())
 
@@ -21,14 +21,13 @@ export async function freshDatabase(t, migrations) {
     create schema auth;
     grant usage on schema auth to authenticated;
     create table auth.users(
-      id uuid primary key, email text, email_confirmed_at timestamptz,
-      invited_at timestamptz, encrypted_password text
+      id uuid primary key, email text, email_confirmed_at timestamptz
     );
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `)
-  for (const { url } of migrations ?? await sqlFiles('migrations')) {
+  for (const { url } of await sqlFiles('migrations')) {
     await db.exec(await readFile(url, 'utf8'))
   }
   return db

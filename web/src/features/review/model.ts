@@ -63,7 +63,7 @@ export function saveArgs(sample: Sample, draft: Draft = sample): Schema['Functio
   const existing = new Set(sample.annotations.map(tag => tag.id))
   return {
     p_sample_id: sample.id, p_token: sample.lock_token, p_version: sample.version,
-    p_text: draft.text, p_status: 'completed',
+    p_text: draft.text,
     // Preserve the original order and let the server resolve authorship by tag ID.
     p_annotations: draft.annotations.map(({ id, start, end, value, label }) => ({
       ...(existing.has(id) ? { id } : {}), start, end, value, label,

@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/supabase/database.types'
 
 const actions: Record<string, string> = {
-  completed: 'Completed review', draft_saved: 'Saved changes', approved: 'Approved and locked',
+  completed: 'Completed review', approved: 'Approved and locked',
   unlocked: 'Unlocked', deleted: 'Deleted',
 }
 
@@ -19,7 +19,7 @@ export function describeChanges(action: string, changes: Json): Change[] {
   const title = actions[action] ?? action
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return [{ title }]
   const items: Change[] = []
-  // Older clients recorded repeated completions even when nothing changed.
+  // Show the completion title once. Later edits describe only what changed.
   if (action !== 'completed' || changes.from_status !== 'completed' || changes.to_status !== 'completed') {
     items.push({ title })
   }

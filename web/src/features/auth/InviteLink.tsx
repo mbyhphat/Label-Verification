@@ -56,9 +56,9 @@ export default function InviteLink({ token, signedInEmail }: { token: string; si
         const login = await supabase.auth.signInWithPassword({ email: invite.email, password })
         if (login.error) throw login.error
       }
-      const { data, error } = await supabase.rpc('project_invitation', { p_id: token, p_accept: true }).single()
+      const { data, error } = await supabase.rpc('accept_invite_link', { p_token: token })
       if (error) throw error
-      navigate(projectPath(data.project_id), { replace: true })
+      navigate(projectPath(data), { replace: true })
     } catch (reason) {
       setError(formatSupabaseError(reason))
     } finally {

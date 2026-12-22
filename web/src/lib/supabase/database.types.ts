@@ -221,23 +221,21 @@ export type Database = {
       }
       project_invitations: {
         Row: {
-          link_hash: string | null
+          link_hash: string
           id: string
           project_id: string
           email: string
           role: Database['public']['Enums']['project_role']
           invited_by: string
-          needs_password: boolean
           expires_at: string
         }
         Insert: {
-          link_hash?: string | null
+          link_hash: string
           id?: string
           project_id: string
           email: string
           role: Database['public']['Enums']['project_role']
           invited_by: string
-          needs_password: boolean
           expires_at?: string
         }
         Update: Partial<Database['public']['Tables']['project_invitations']['Insert']>
@@ -412,14 +410,9 @@ export type Database = {
         Args: { p_project: string }
         Returns: { user_id: string; role: Database['public']['Enums']['project_role']; email: string | null }[]
       }
-      project_invitation: {
-        Args: { p_id: string; p_accept?: boolean }
-        Returns: {
-          project_id: string
-          project_name: string
-          role: Database['public']['Enums']['project_role']
-          needs_password: boolean
-        }[]
+      accept_invite_link: {
+        Args: { p_token: string }
+        Returns: string
       }
       configure_calibration: {
         Args: {
@@ -562,7 +555,6 @@ export type Database = {
           p_version: number
           p_text: string
           p_annotations: Json
-          p_status: Database['public']['Enums']['review_status']
         }
         Returns: Json
       }

@@ -32,7 +32,6 @@ begin
     when new.deleted_at is not null then 'deleted'
     when new.approved_at is not null then 'approved'
     when old.approved_at is not null then 'unlocked'
-    when new.review_status = 'draft' then 'draft_saved'
     else 'completed' end;
   if old.text <> new.text then
     prefix := private.common_prefix(old.text, new.text);
