@@ -8,7 +8,7 @@ export const api = 'http://127.0.0.1:54326'
 export async function installApi(page, t) {
   const db = await freshDatabase(t)
   await db.exec(`
-    insert into auth.users values ('${id}');
+    insert into auth.users(id,email,email_confirmed_at) values ('${id}', '${user.email}', now());
     set "request.jwt.claim.sub" = '${id}';
     select private.bootstrap_project('${id}', 'Review team');
     set role authenticated;
@@ -18,6 +18,25 @@ export async function installApi(page, t) {
   const scalar = async (...args) => Object.values(await first(...args))[0]
   const calls = []
   const errors = []
+  let current = user
+  const invites = new Map()
+
+  async function openInvite(email) {
+    const { id, confirmed } = invites.get(email)
+    await db.exec('reset role')
+    if (!confirmed) {
+      await rows(`insert into auth.users(id,email,invited_at,email_confirmed_at,encrypted_password)
+        values(gen_random_uuid(),$1,now(),now(),'temporary')`, [email])
+    }
+    current = { ...user, email, id: await scalar('select id from auth.users where email=$1', [email]) }
+    await rows("select set_config('request.jwt.claim.sub', $1, false)", [current.id])
+    await db.exec('set role authenticated')
+    const url = new URL('/', page.url())
+    url.searchParams.set('invitation', id)
+    url.hash = 'access_token=test.only.token&refresh_token=test&expires_in=3600&token_type=bearer&type='
+      + (confirmed ? 'magiclink' : 'invite')
+    await page.goto(url.href)
+  }
 
   async function respond(key, param, body) {
     const project = param('project_id')
@@ -25,7 +44,26 @@ export async function installApi(page, t) {
     switch (key) {
       case 'token':
         return { access_token: 'test.only.token', refresh_token: 'test', expires_in: 3600, token_type: 'bearer', user }
-      case 'user': return user
+      case 'user':
+        if (body?.password) {
+          await db.exec('reset role')
+          await rows("update auth.users set encrypted_password='test' where id=$1", [current.id])
+          await db.exec('set role authenticated')
+        }
+        return current
+      case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
+      case 'project_invitations': return rows('select id,email,role,expires_at from project_invitations where project_id=$1', [project])
+      case 'invite-member': {
+        const invite = await db.transaction(async tx => {
+          await tx.exec('set local role service_role')
+          return (await tx.query('select reserve_project_invitation($1,$2,$3,$4) as invite',
+            [current.id, body.projectId, body.email, body.role])).rows[0].invite
+        })
+        invites.set(body.email, invite)
+        return { sent: true }
+      }
+      case 'project_invitation':
+        return first('select * from project_invitation($1,$2)', [body.p_id, body.p_accept])
       case 'projects': return rows('select id, name from projects')
       case 'project_members': return rows('select * from project_members where $1::uuid is null or user_id=$1', [param('user_id')])
       case 'project_labels': return rows('select label from project_labels where project_id=$1 order by label', [project])
@@ -101,7 +139,7 @@ export async function installApi(page, t) {
     const headers = {
       'access-control-allow-origin': '*',
       'access-control-allow-headers': '*',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
     }
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     calls.push(key)
@@ -133,5 +171,10 @@ export async function installApi(page, t) {
       await tx.query("select advance_calibration($1,'submit')", [round])
     })
   }
-  return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer }
+  async function existingUser(email) {
+    await db.exec('reset role')
+    await rows('insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now())', [email])
+    await db.exec('set role authenticated')
+  }
+  return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer, existingUser, openInvite }
 }

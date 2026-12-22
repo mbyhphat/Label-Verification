@@ -43,8 +43,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
           <Brand />
           {query.isError ? <Failure error={query.error} retry={query.refetch} /> : (
             <Empty title="No active projects">
-              Ask a project owner to add {email} to a workspace. Share your user ID with them.
-              <code className="mt-3 block break-all text-foreground">{userId}</code>
+              Ask a project admin to invite {email}, then open the link in your email.
               <Button className="mt-5 block mx-auto" onClick={() => query.refetch()} disabled={query.isFetching}>
                 Check access again
               </Button>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FunctionsHttpError } from '@supabase/supabase-js'
 import { ChevronDown } from 'lucide-react'
 import { Failure, Loading } from '@/components/layout/Feedback'
 import { Button } from '@/components/ui/button'
@@ -7,17 +8,54 @@ import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import type { Role } from './access'
-import { useProjectMembers } from './queries'
 import { useProject } from './useProject'
 
 export function Members({ userId }: { userId: string }) {
   const project = useProject()
   const roles: Role[] = project.role === 'owner' ? ['reviewer', 'viewer', 'admin'] : ['reviewer', 'viewer']
-  const [id, setId] = useState('')
+  const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('reviewer')
   const client = useQueryClient()
-  const queryKey = ['members', project.id]
-  const members = useProjectMembers(project.id)
+  const queryKey = ['team', project.id]
+  const team = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const [members, invitations] = await Promise.all([
+        supabase.rpc('list_project_members', { p_project: project.id }),
+        supabase.from('project_invitations').select('id,email,role,expires_at')
+          .eq('project_id', project.id).order('email'),
+      ])
+      if (members.error) throw members.error
+      if (invitations.error) throw invitations.error
+      return { members: members.data, invitations: invitations.data }
+    },
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 60_000,
+  })
+  const invite = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.functions.invoke('invite-member', {
+        body: { projectId: project.id, email: email.trim(), role },
+      })
+      if (error instanceof FunctionsHttpError) {
+        const response = await error.context.json().catch(() => null)
+        throw new Error(response?.error || 'Could not send the invitation. Check the invite-member function.')
+      }
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      setEmail('')
+      setRole('reviewer')
+      await client.invalidateQueries({ queryKey })
+    },
+  })
+  const cancel = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('project_invitations').delete().eq('id', id).select('id').single()
+      if (error) throw error
+    },
+    onSettled: () => client.invalidateQueries({ queryKey }),
+  })
   const update = useMutation({
     mutationFn: async ({ target, next }: { target: string; next: Role | null }) => {
       const { error } = await supabase.rpc('set_project_member', {
@@ -25,51 +63,66 @@ export function Members({ userId }: { userId: string }) {
       })
       if (error) throw error
     },
-    onSuccess: async (_, { target }) => {
-      if (target === id) setId('')
-      await client.invalidateQueries({ queryKey })
+    onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['members', project.id] })])
     },
   })
-  if (members.isPending) return <Loading title="Loading members…" />
-  if (members.isError) return <Failure error={members.error} retry={members.refetch} />
-  const exists = members.data.some(member => member.user_id === id)
-  const valid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+  if (team.isPending) return <Loading title="Loading members…" />
+  if (team.isError) return <Failure error={team.error} retry={team.refetch} />
   const options = roles.map(item => <option key={item} value={item}>{item}</option>)
   return (
     <section className="panel padded">
       <h2>Members</h2>
-      <p>Ask a teammate to sign in and share their user ID from the sidebar or welcome screen.</p>
+      <p>Invite a teammate by email. They’ll get access once they accept.</p>
       <form className="admin-form" onSubmit={event => {
         event.preventDefault()
-        if (valid && !exists && !update.isPending && roles.includes(role)) update.mutate({ target: id, next: role })
+        if (!invite.isPending && roles.includes(role)) invite.mutate()
       }}>
-        <Input required aria-label="User ID" placeholder="User ID" disabled={update.isPending} value={id}
-          onChange={event => setId(event.target.value.trim().toLowerCase())} />
+        <Input required type="email" aria-label="Invite email" placeholder="teammate@example.com"
+          maxLength={254} disabled={invite.isPending} value={email}
+          onChange={event => { setEmail(event.target.value); invite.reset() }} />
         <div className="relative">
-          <select aria-label="New member role" value={role} disabled={update.isPending}
+          <select aria-label="New member role" value={role} disabled={invite.isPending}
             onChange={event => setRole(event.target.value as Role)}>{options}</select>
           <ChevronDown size={16} />
         </div>
-        <Button type="submit" variant="outline" disabled={!valid || exists || update.isPending}>Add member</Button>
+        <Button type="submit" disabled={!email.trim() || invite.isPending}>{invite.isPending ? 'Sending…' : 'Invite'}</Button>
       </form>
-      {exists && <p role="status">This user is already a member.</p>}
-      {id && !valid && <p role="status">Enter the full user ID, including hyphens.</p>}
+      {invite.isSuccess && <p role="status">Invitation sent.</p>}
+      {invite.isError && <p role="alert" className="text-destructive">{formatSupabaseError(invite.error)}</p>}
+      {cancel.isError && <p role="alert" className="text-destructive">{formatSupabaseError(cancel.error)}</p>}
       {update.isError && <p role="alert" className="text-destructive">{formatSupabaseError(update.error)}</p>}
       <ul className="divide-y">
-        {members.data.map(member => (
+        {team.data.invitations.map(item => (
+          <li key={item.id} className="member-row">
+            <code>{item.email}</code>
+            <span className="rounded bg-muted px-2 py-1 text-sm">
+              {Date.parse(item.expires_at) <= team.dataUpdatedAt ? 'Expired' : 'Pending'}
+            </span>
+            <span className="capitalize">{item.role}</span>
+            {roles.includes(item.role) && <Button variant="ghost" size="sm" disabled={cancel.isPending}
+              onClick={() => {
+                if (window.confirm('Cancel the invitation for ' + item.email + '?')) {
+                  invite.reset()
+                  cancel.mutate(item.id)
+                }
+              }}>Cancel invite</Button>}
+          </li>
+        ))}
+        {team.data.members.map(member => (
           <li key={member.user_id} className="member-row">
-            <code className="select-all">{member.user_id}</code>
+            <code className="select-all">{member.email ?? member.user_id}</code>
             {userId === member.user_id || !roles.includes(member.role) ? <span><span className="capitalize">{member.role}</span>{userId === member.user_id && ' (you)'}</span>
               : <>
                 <div className="relative">
-                  <select aria-label={'Role for ' + member.user_id} value={member.role} disabled={update.isPending}
+                  <select aria-label={'Role for ' + (member.email ?? member.user_id)} value={member.role} disabled={update.isPending}
                     onChange={event => update.mutate({ target: member.user_id, next: event.target.value as Role })}>
                     {options}
                   </select>
                   <ChevronDown size={16} />
                 </div>
                 <Button variant="ghost" disabled={update.isPending} onClick={() => {
-                  if (window.confirm('Remove ' + member.user_id + ' from ' + project.name + '?')) {
+                  if (window.confirm('Remove ' + (member.email ?? member.user_id) + ' from ' + project.name + '?')) {
                     update.mutate({ target: member.user_id, next: null })
                   }
                 }}>Remove</Button>

@@ -1,4 +1,11 @@
 const hints: Record<string, string> = {
+  invalid_email: 'Enter a valid email address.',
+  already_member: 'This user is already a member.',
+  already_invited: 'An invitation is already pending for this email.',
+  invite_configuration: 'Check the invitation function, WORKSPACE_URL and database migrations.',
+  invite_delivery: 'Email delivery failed. Check the email settings or wait a minute and try again.',
+  invitation_unavailable: 'This invitation has expired, was canceled or belongs to another account. Ask for a new invitation if needed.',
+  password_required: 'Create a password before joining this project.',
   not_allowed: 'Your account does not have access to this project.',
   dataset_name_taken: 'This dataset name is already in use. Choose a different name.',
   source_changed: 'The file changed. Choose the original file to resume.',

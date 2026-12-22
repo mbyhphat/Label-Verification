@@ -11,6 +11,48 @@ const samples = Array.from({ length: 103 }, (_, i) => ({
   privacy_mask: [{ label: 'EQUIPMENT_IDENTIFIER', start: 0, end: 7, value: 'Valve A' }],
 }))
 
+test('Invite by email, set a first password and accept as an existing user', async t => {
+  process.env.VITE_SUPABASE_URL = api
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
+  const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  const { errors, existingUser, openInvite } = await installApi(page, t)
+  const button = name => page.getByRole('button', { name, exact: true })
+  await existingUser('existing@example.org')
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('#email').fill(user.email)
+  await page.locator('#password').fill('test-password')
+  await page.locator('form button[type=submit]').click()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const overview = await page.getByRole('link', { name: 'Overview' }).getAttribute('href')
+  for (const email of ['new@example.org', 'existing@example.org']) {
+    await page.getByLabel('Invite email').fill(email)
+    assert.equal(await page.getByLabel('New member role').inputValue(), 'reviewer')
+    await button('Invite').click()
+    await page.getByRole('listitem').filter({ hasText: email }).getByText('Pending').waitFor()
+  }
+  await openInvite('new@example.org')
+  await page.getByLabel('Create a password').fill('test-password')
+  await page.getByLabel('Confirm password').fill('mismatch')
+  await button('Create password and join').click()
+  await page.getByText('Passwords do not match.').waitFor()
+  await page.getByLabel('Confirm password').fill('test-password')
+  await button('Create password and join').click()
+  await page.waitForURL(url => url.pathname === overview && !url.search && !url.hash)
+  await page.getByRole('link', { name: 'Review', exact: true }).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Settings' }).count(), 0)
+  await openInvite('existing@example.org')
+  await button('Accept invitation').click()
+  await page.waitForURL(url => url.pathname === overview && !url.search && !url.hash)
+  await page.getByRole('link', { name: 'Review', exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
 test('Import, page through samples, edit, complete, lock and export', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'

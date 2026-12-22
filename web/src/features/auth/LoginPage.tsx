@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Brand } from '@/components/layout/Feedback'
 
-export function LoginPage() {
+export function LoginPage({ invited = false }: { invited?: boolean }) {
   const [magic, setMagic] = useState(false)
   const [show, setShow] = useState(false)
   const [sent, setSent] = useState(false)
@@ -43,7 +43,9 @@ export function LoginPage() {
         <form onSubmit={submit} className="mx-auto w-full max-w-sm space-y-6">
           <div>
             <h1 className="mb-2">Sign in</h1>
-            <p>Use your team account.</p>
+            <p>{invited
+              ? 'Sign in with the invited email to continue. If the link expired, request a new email link below.'
+              : 'Use your team account.'}</p>
           </div>
           <div className="segmented" role="group" aria-label="Sign in method">
             {['Password', 'Email link'].map((method, i) => (

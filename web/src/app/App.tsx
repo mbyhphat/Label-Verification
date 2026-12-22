@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { isConfigured } from '@/lib/supabase/client'
 import { Brand, Loading } from '@/components/layout/Feedback'
 import { useSession } from '@/features/auth/useSession'
@@ -8,11 +9,14 @@ const SignedIn = lazy(() => import('./SignedIn'))
 
 function AuthGate() {
   const session = useSession()
+  const [params] = useSearchParams()
+  const invitation = params.get('invitation')
   if (session === undefined) return <Loading title="Restoring session…" />
-  if (!session) return <LoginPage />
+  if (!session) return <LoginPage invited={Boolean(invitation)} />
   return (
     <Suspense fallback={<Loading />}>
-      <SignedIn key={session.user.id} userId={session.user.id} email={session.user.email ?? session.user.id} />
+      <SignedIn key={session.user.id} userId={session.user.id} email={session.user.email ?? session.user.id}
+        invitation={invitation} />
     </Suspense>
   )
 }

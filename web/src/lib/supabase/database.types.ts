@@ -219,6 +219,34 @@ export type Database = {
           },
         ]
       }
+      project_invitations: {
+        Row: {
+          id: string
+          project_id: string
+          email: string
+          role: Database['public']['Enums']['project_role']
+          invited_by: string
+          needs_password: boolean
+          expires_at: string
+        }
+        Insert: {
+          id?: string
+          project_id: string
+          email: string
+          role: Database['public']['Enums']['project_role']
+          invited_by: string
+          needs_password: boolean
+          expires_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['project_invitations']['Insert']>
+        Relationships: [{
+          foreignKeyName: 'project_invitations_project_id_fkey'
+          columns: ['project_id']
+          isOneToOne: false
+          referencedRelation: 'projects'
+          referencedColumns: ['id']
+        }]
+      }
       project_members: {
         Row: {
           project_id: string
@@ -349,6 +377,19 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      list_project_members: {
+        Args: { p_project: string }
+        Returns: { user_id: string; role: Database['public']['Enums']['project_role']; email: string | null }[]
+      }
+      project_invitation: {
+        Args: { p_id: string; p_accept?: boolean }
+        Returns: {
+          project_id: string
+          project_name: string
+          role: Database['public']['Enums']['project_role']
+          needs_password: boolean
+        }[]
+      }
       configure_calibration: {
         Args: {
           p_dataset: string; p_name: string; p_instructions: string; p_size: number
