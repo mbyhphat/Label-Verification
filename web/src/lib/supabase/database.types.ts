@@ -249,6 +249,18 @@ export type Database = {
           referencedColumns: ['id']
         }]
       }
+      project_member_names: {
+        Row: { project_id: string; user_id: string; display_name: string }
+        Insert: { project_id: string; user_id: string; display_name: string }
+        Update: { project_id?: string; user_id?: string; display_name?: string }
+        Relationships: [{
+          foreignKeyName: 'project_member_names_project_id_fkey'
+          columns: ['project_id']
+          isOneToOne: false
+          referencedRelation: 'projects'
+          referencedColumns: ['id']
+        }]
+      }
       project_members: {
         Row: {
           project_id: string
@@ -379,6 +391,10 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      set_project_member_name: {
+        Args: { p_project: string; p_user: string; p_name: string }
+        Returns: undefined
+      }
       create_invite_link: {
         Args: { p_project: string; p_email: string; p_role: Database['public']['Enums']['project_role'] }
         Returns: string

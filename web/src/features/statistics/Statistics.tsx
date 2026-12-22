@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { supabase } from '@/lib/supabase/client'
 import { projectPath } from '../projects/access'
 import { useProject } from '../projects/useProject'
+import { ReviewerId } from '../review/ReviewerId'
 import { completionPercent, formatCount } from './model'
 import { useStatistics } from './queries'
 import { LabelDistribution } from './LabelDistribution'
@@ -71,12 +72,12 @@ function Report({ datasetId }: { datasetId: string }) {
         <h2>Reviewer activity</h2>
         {stats.reviewers.length ? <Table>
           <TableHeader><TableRow>
-            <TableHead>Reviewer ID</TableHead>
+            <TableHead>Reviewer</TableHead>
             <TableHead className="text-right">Completed</TableHead><TableHead className="text-right">Locked</TableHead>
           </TableRow></TableHeader>
           <TableBody>{stats.reviewers.map(row => (
             <TableRow key={row.id}>
-              <TableCell className="font-mono" title={row.id}>{row.id.slice(0, 8)}</TableCell>
+              <TableCell><ReviewerId id={row.id} /></TableCell>
               <TableCell>{formatCount(row.completed)}</TableCell><TableCell>{formatCount(row.approved)}</TableCell>
             </TableRow>
           ))}</TableBody>

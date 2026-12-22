@@ -18,7 +18,7 @@ function toggle(list: string[], value: string) {
 export function RoundForm({ round, dataset, userId, open }: {
   round?: Round; dataset: string | null; userId: string; open: (id?: string) => void
 }) {
-  const { id } = useProject()
+  const { id, names } = useProject()
   const datasets = useDatasets(id)
   const members = useProjectMembers(id)
   const labels = useProjectLabels(id)
@@ -94,7 +94,7 @@ export function RoundForm({ round, dataset, userId, open }: {
         onChange={e => select(e.target.checked ? undefined : [])} /> Select all</label>
       {eligible.map(m => <label key={m.user_id} className="flex items-center gap-3 py-2 border-t">
         <input type="checkbox" checked={participants.includes(m.user_id)} onChange={() => select(toggle(participants, m.user_id))} />
-        <code className="text-sm break-all">{m.user_id === userId ? 'You' : m.user_id}</code>
+        <span className="text-sm break-all" title={m.user_id}>{names.get(m.user_id) ?? (m.user_id === userId ? 'You' : m.user_id)}</span>
         <span className="text-muted-foreground capitalize ml-auto">{m.role}</span>
       </label>)}
       {participants.length < 2 && <p>Select at least two project members with review access.</p>}

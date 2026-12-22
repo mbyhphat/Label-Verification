@@ -24,6 +24,19 @@ export function membershipOptions(userId: string) {
   })
 }
 
+export function memberNameOptions(projectId: string) {
+  return queryOptions({
+    queryKey: ['member-names', projectId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.from('project_member_names').select('user_id,display_name')
+        .eq('project_id', projectId).abortSignal(signal)
+      if (error) throw error
+      return new Map(data.map(row => [row.user_id, row.display_name]))
+    },
+    refetchOnWindowFocus: 'always',
+  })
+}
+
 export function useProjectMembers(projectId: string) {
   return useQuery({
     queryKey: ['members', projectId],

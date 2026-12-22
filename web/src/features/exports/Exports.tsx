@@ -4,6 +4,9 @@ import { ArrowLeft, ArrowRight, Download } from 'lucide-react'
 import { Failure, Loading } from '@/components/layout/Feedback'
 import { Button } from '@/components/ui/button'
 import { DatasetScope } from '../datasets/DatasetScope'
+import { useProject } from '../projects/useProject'
+import { memberNameOptions } from '../projects/queries'
+import { ReviewerId } from '../review/ReviewerId'
 import { formatCount } from '../statistics/model'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
@@ -12,6 +15,7 @@ import { auditData, createBatch, downloadJson, selections, trainingData, type Ba
 const pageSize = 20
 
 function ExportPanel({ datasetId }: { datasetId: string }) {
+  const project = useProject()
   const client = useQueryClient()
   const [selection, setSelection] = useState<Selection>('completed')
   const [offset, setOffset] = useState(0)
@@ -46,9 +50,11 @@ function ExportPanel({ datasetId }: { datasetId: string }) {
     let batch: Batch | null = null
     try {
       if (source === 'audit') {
+        const names = await client.fetchQuery({ ...memberNameOptions(project.id), staleTime: 0 })
         const events = await auditData(datasetId, signal, update)
         signal.throwIfAborted()
-        if (events.length) downloadJson('audit-' + datasetId + '.json', events)
+        if (events.length) downloadJson('audit-' + datasetId + '.json',
+          events.map(event => ({ ...event, actor_name: names.get(event.actor_id) ?? null })))
         setNotice(events.length ? 'Audit download started · ' + formatCount(events.length) + ' events.' : 'No audit events yet.')
         return
       }
@@ -97,7 +103,7 @@ function ExportPanel({ datasetId }: { datasetId: string }) {
           <Button disabled={!!progress} onClick={() => download('create')}><Download />Create &amp; download</Button>
           <div className="border-t pt-4 space-y-2">
             <h3 className="font-medium">Audit log</h3>
-            <p>Includes user IDs and changes to text and tags. Downloaded separately from training data.</p>
+            <p>Includes user IDs, current display names and changes to text and tags. Downloaded separately from training data.</p>
             <Button variant="outline" disabled={!!progress} onClick={() => download('audit')}><Download />Download audit</Button>
           </div>
         </div>
@@ -121,7 +127,7 @@ function ExportPanel({ datasetId }: { datasetId: string }) {
                     <strong>{selections[batch.selection].title}</strong> · {formatCount(batch.sample_count)} samples
                     <p className="text-sm"><code title={batch.id}>{batch.id.slice(0, 8)}</code> · {new Date(batch.created_at).toLocaleString()}</p>
                   </div>
-                  <small title={batch.created_by}>By {batch.created_by.slice(0, 8)}</small>
+                  <small>By <ReviewerId id={batch.created_by} /></small>
                   <Button variant="outline" size="sm" disabled={!!progress}
                     onClick={() => download(batch)}><Download />Download again</Button>
                 </li>

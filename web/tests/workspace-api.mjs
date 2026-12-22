@@ -38,6 +38,11 @@ export async function installApi(page, t) {
       }
       case 'user': return current
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
+      case 'project_member_names':
+        return rows('select user_id, display_name from project_member_names where project_id=$1', [project])
+      case 'set_project_member_name':
+        await rows('select set_project_member_name($1,$2,$3)', [body.p_project, body.p_user, body.p_name])
+        return null
       case 'project_invitations': return rows('select id,email,role,expires_at from project_invitations where project_id=$1', [project])
       case 'create_invite_link':
         return scalar('select create_invite_link($1,$2,$3)', [body.p_project, body.p_email, body.p_role])
@@ -71,6 +76,10 @@ export async function installApi(page, t) {
         await rows('select advance_calibration($1,$2)', [body.p_round, body.p_action])
         return null
       case 'audit_events':
+        if (dataset) {
+          if (param('select') === 'id') return rows('select id from audit_events where dataset_id=$1 order by id desc limit 1', [dataset])
+          return rows('select * from audit_events where dataset_id=$1 and id>$2 order by id limit 500', [dataset, param('id')])
+        }
         return rows(`select id, action, actor_id, changes, created_at from audit_events
           where sample_id=$1 and ($2::bigint is null or id < $2) order by id desc limit 21`,
           [param('sample_id'), param('id')])
@@ -131,6 +140,12 @@ export async function installApi(page, t) {
     calls.push(key)
     try {
       const json = await respond(key, name => url.searchParams.get(name)?.replace(/^(eq|gt|lt)\./, '') ?? null, request.postDataJSON())
+      if (key === 'audit_events' && url.searchParams.get('select') === 'id') {
+        const count = await scalar('select count(*) from audit_events where dataset_id=$1',
+          [url.searchParams.get('dataset_id').slice(3)])
+        headers['content-range'] = '0-0/' + count
+        headers['access-control-expose-headers'] = 'content-range'
+      }
       await route.fulfill({ headers, json })
     } catch (error) {
       errors.push(key + ': ' + error.message)

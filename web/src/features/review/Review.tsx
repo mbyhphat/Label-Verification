@@ -123,7 +123,7 @@ function SampleList({ datasetId, userId }: { datasetId: string; userId: string }
             <option value="">All reviewers</option>
             {members.data?.map(member => (
               <option key={member.user_id} value={member.user_id}>
-                {member.user_id === userId ? 'Me' : member.user_id}
+                {project.names.get(member.user_id) ?? (member.user_id === userId ? 'Me' : member.user_id)}
               </option>
             ))}
           </select>

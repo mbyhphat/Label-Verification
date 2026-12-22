@@ -1,4 +1,5 @@
 const hints: Record<string, string> = {
+  invalid_member_name: 'Use a single line of up to 80 characters for the display name.',
   invalid_email: 'Enter a valid email address.',
   already_member: 'This user is already a member.',
   already_invited: 'An invitation is already pending for this email.',

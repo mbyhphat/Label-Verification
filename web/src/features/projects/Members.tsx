@@ -7,10 +7,57 @@ import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import type { Role } from './access'
+import { memberNameOptions } from './queries'
 import { useProject } from './useProject'
+
+function MemberName({ id, account, editable }: { id: string; account: string; editable: boolean }) {
+  const project = useProject()
+  const client = useQueryClient()
+  const name = project.names.get(id)
+  const [editing, setEditing] = useState(false)
+  const rename = useMutation({
+    mutationFn: async (value: string) => {
+      const { error } = await supabase.rpc('set_project_member_name', {
+        p_project: project.id, p_user: id, p_name: value,
+      })
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: memberNameOptions(project.id).queryKey })
+      setEditing(false)
+    },
+  })
+  return (
+    <>
+      <div className="mr-auto min-w-0 break-words">
+        {name && <strong className="block">{name}</strong>}
+        <code className="select-all">{account}</code>
+      </div>
+      {editable && (editing ? (
+        <form className="admin-form order-last w-full" onSubmit={event => {
+          event.preventDefault()
+          if (!rename.isPending) rename.mutate(String(new FormData(event.currentTarget).get('name')).trim())
+        }}>
+          <Input autoFocus aria-label={'Display name for ' + account} name="name" maxLength={80}
+            placeholder="Display name" defaultValue={name ?? ''} disabled={rename.isPending}
+            onKeyDown={event => { if (event.key === 'Escape') setEditing(false) }} />
+          <Button type="submit" disabled={rename.isPending}>{rename.isPending ? 'Saving…' : 'Save name'}</Button>
+          <Button type="button" variant="ghost" onClick={() => setEditing(false)} disabled={rename.isPending}>Cancel</Button>
+          <small className="w-full text-muted-foreground">Shown in this project, including past activity. Leave blank to clear.</small>
+          {rename.isError && <p role="alert" className="text-destructive">{formatSupabaseError(rename.error)}</p>}
+        </form>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => { rename.reset(); setEditing(true) }}>
+          {name ? 'Rename' : 'Set name'}
+        </Button>
+      ))}
+    </>
+  )
+}
 
 export function Members({ userId }: { userId: string }) {
   const project = useProject()
+  const names = useQuery(memberNameOptions(project.id))
   const roles: Role[] = project.role === 'owner' ? ['reviewer', 'viewer', 'admin'] : ['reviewer', 'viewer']
   const [email, setEmail] = useState('')
   const [link, setLink] = useState<{ email: string; url: string }>()
@@ -108,6 +155,7 @@ export function Members({ userId }: { userId: string }) {
       {invite.isError && <p role="alert" className="text-destructive">{formatSupabaseError(invite.error)}</p>}
       {cancel.isError && <p role="alert" className="text-destructive">{formatSupabaseError(cancel.error)}</p>}
       {update.isError && <p role="alert" className="text-destructive">{formatSupabaseError(update.error)}</p>}
+      {names.isError && <Failure error={names.error} retry={names.refetch} />}
       <ul className="divide-y">
         {team.data.invitations.map(item => (
           <li key={item.id} className="member-row">
@@ -127,7 +175,8 @@ export function Members({ userId }: { userId: string }) {
         ))}
         {team.data.members.map(member => (
           <li key={member.user_id} className="member-row">
-            <code className="select-all">{member.email ?? member.user_id}</code>
+            <MemberName id={member.user_id} account={member.email ?? member.user_id}
+              editable={names.isSuccess && (project.role === 'owner' || member.user_id === userId || roles.includes(member.role))} />
             {userId === member.user_id || !roles.includes(member.role) ? <span><span className="capitalize">{member.role}</span>{userId === member.user_id && ' (you)'}</span>
               : <>
                 <div className="relative">

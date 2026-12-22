@@ -41,7 +41,7 @@ export function SampleHistory({ sampleId, userId }: { sampleId: string; userId: 
           {history.data.pages.flatMap(page => page.events).map(event => (
             <li key={event.id}>
               <div className="flex flex-wrap justify-between gap-x-2 text-sm text-muted-foreground">
-                <span>{event.actor_id === userId ? 'You' : <ReviewerId id={event.actor_id} userId={userId} />}</span>
+                <span><ReviewerId id={event.actor_id} userId={userId} /></span>
                 <time dateTime={event.created_at}>{timestamp.format(new Date(event.created_at))}</time>
               </div>
               {event.items.map(({ title, before, after, value }, i) => (
