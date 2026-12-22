@@ -21,7 +21,7 @@ const admin = [
   { path: 'settings', label: 'Settings', Icon: Settings2 },
 ]
 
-export function WorkspaceLayout({ project, projects, email, userId }: { userId: string; project: Project; projects: Project[]; email: string }) {
+export function WorkspaceLayout({ project, projects, email }: { project: Project; projects: Project[]; email: string }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -90,10 +90,6 @@ export function WorkspaceLayout({ project, projects, email, userId }: { userId: 
                 <p className="text-xs capitalize">{project.role}</p>
               </div>
             </div>
-            <details className="mb-2 text-sm">
-              <summary className="cursor-pointer">My user ID</summary>
-              <code className="block break-all select-all py-2">{userId}</code>
-            </details>
             <SignOut />
           </div>
         </div>

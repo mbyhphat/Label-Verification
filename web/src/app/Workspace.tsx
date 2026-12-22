@@ -21,14 +21,14 @@ function AdminOnly() {
   return isAdmin(project.role) ? <Outlet context={project} /> : <Navigate replace to={projectPath(project.id)} />
 }
 
-function ProjectRoute({ projects, email, memoryKey, userId }: { userId: string; projects: Project[]; email: string; memoryKey: string }) {
+function ProjectRoute({ projects, email, memoryKey }: { projects: Project[]; email: string; memoryKey: string }) {
   const { projectId } = useParams()
   const project = selectProject(projects, projectId)
   useEffect(() => {
     if (project) localStorage.setItem(memoryKey, project.id)
   }, [project, memoryKey])
   if (!project) return <Navigate replace to="/" />
-  return <WorkspaceLayout userId={userId} key={project.id} projects={projects} project={project} email={email} />
+  return <WorkspaceLayout key={project.id} projects={projects} project={project} email={email} />
 }
 
 export default function Workspace({ userId, email }: { userId: string; email: string }) {
@@ -58,7 +58,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
   const home = selectProject(projects, undefined, localStorage.getItem(memoryKey)) ?? projects[0]
   return (
     <Routes>
-      <Route path="/projects/:projectId" element={<ProjectRoute userId={userId} projects={projects} email={email} memoryKey={memoryKey} />}>
+      <Route path="/projects/:projectId" element={<ProjectRoute projects={projects} email={email} memoryKey={memoryKey} />}>
         <Route index element={<Navigate replace to="overview" />} />
         <Route path="overview" element={<Overview />} />
         <Route path="datasets" element={<Datasets />} />
