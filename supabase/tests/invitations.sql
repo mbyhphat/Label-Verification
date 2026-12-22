@@ -23,7 +23,9 @@ begin
   assert not has_column_privilege('authenticated', 'public.project_invitations', 'needs_password', 'SELECT');
   assert not has_function_privilege('anon', 'public.project_invitation(uuid,boolean)', 'EXECUTE');
 
-  set local role service_role;
+  -- Exercise the internal reservation used for legacy email invitations.
+  assert not has_function_privilege('service_role',
+    'public.reserve_project_invitation(uuid,uuid,text,public.project_role)', 'EXECUTE');
   begin
     perform public.reserve_project_invitation(admin_id, project, 'new@example.org', 'admin');
     raise exception 'admin granted admin';

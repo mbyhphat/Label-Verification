@@ -19,48 +19,34 @@ export async function installApi(page, t) {
   const calls = []
   const errors = []
   let current = user
-  const invites = new Map()
-
-  async function openInvite(email) {
-    const { id, confirmed } = invites.get(email)
-    await db.exec('reset role')
-    if (!confirmed) {
-      await rows(`insert into auth.users(id,email,invited_at,email_confirmed_at,encrypted_password)
-        values(gen_random_uuid(),$1,now(),now(),'temporary')`, [email])
-    }
-    current = { ...user, email, id: await scalar('select id from auth.users where email=$1', [email]) }
-    await rows("select set_config('request.jwt.claim.sub', $1, false)", [current.id])
-    await db.exec('set role authenticated')
-    const url = new URL('/', page.url())
-    url.searchParams.set('invitation', id)
-    url.hash = 'access_token=test.only.token&refresh_token=test&expires_in=3600&token_type=bearer&type='
-      + (confirmed ? 'magiclink' : 'invite')
-    await page.goto(url.href)
-  }
 
   async function respond(key, param, body) {
     const project = param('project_id')
     const dataset = param('dataset_id')
     switch (key) {
-      case 'token':
-        return { access_token: 'test.only.token', refresh_token: 'test', expires_in: 3600, token_type: 'bearer', user }
-      case 'user':
-        if (body?.password) {
-          await db.exec('reset role')
-          await rows("update auth.users set encrypted_password='test' where id=$1", [current.id])
-          await db.exec('set role authenticated')
-        }
-        return current
+      case 'logout': return {}
+      case 'token': {
+        const account = await db.transaction(async tx => {
+          await tx.exec('reset role')
+          return (await tx.query('select id,email from auth.users where email=$1', [body.email])).rows[0]
+        })
+        if (!account) throw new Error('Unknown account')
+        current = { ...user, ...account }
+        await rows("select set_config('request.jwt.claim.sub', $1, false)", [current.id])
+        await db.exec('set role authenticated')
+        return { access_token: 'test.only.token', refresh_token: 'test', expires_in: 3600, token_type: 'bearer', user: current }
+      }
+      case 'user': return current
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
       case 'project_invitations': return rows('select id,email,role,expires_at from project_invitations where project_id=$1', [project])
+      case 'create_invite_link':
+        return scalar('select create_invite_link($1,$2,$3)', [body.p_project, body.p_email, body.p_role])
+      case 'inspect_invite_link': return rows('select * from inspect_invite_link($1)', [body.p_token])
       case 'invite-member': {
-        const invite = await db.transaction(async tx => {
-          await tx.exec('set local role service_role')
-          return (await tx.query('select reserve_project_invitation($1,$2,$3,$4) as invite',
-            [current.id, body.projectId, body.email, body.role])).rows[0].invite
-        })
-        invites.set(body.email, invite)
-        return { sent: true }
+        const invite = await first('select * from inspect_invite_link($1)', [body.token])
+        if (!invite || invite.account_exists || !body.password) throw new Error('Unexpected signup')
+        await existingUser(invite.email)
+        return { created: true }
       }
       case 'project_invitation':
         return first('select * from project_invitation($1,$2)', [body.p_id, body.p_accept])
@@ -176,5 +162,5 @@ export async function installApi(page, t) {
     await rows('insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now())', [email])
     await db.exec('set role authenticated')
   }
-  return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer, existingUser, openInvite }
+  return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer, existingUser }
 }

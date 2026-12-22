@@ -129,8 +129,6 @@
   .segmented button { @apply py-3 font-medium text-muted-foreground; border-bottom: 3px solid transparent; }
   .segmented button[aria-pressed="true"] { border-color: var(--complete); color: var(--ink); }
   .segmented button:hover { color: var(--teal); }
-  .login .segmented { @apply gap-0; }
-  .login .segmented button { flex: 1; }
 
   .skip { @apply sr-only focus:not-sr-only focus:fixed top-3 left-3 bg-primary text-primary-foreground z-10 p-2; }
   .shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100svh; }

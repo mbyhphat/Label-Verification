@@ -221,6 +221,7 @@ export type Database = {
       }
       project_invitations: {
         Row: {
+          link_hash: string | null
           id: string
           project_id: string
           email: string
@@ -230,6 +231,7 @@ export type Database = {
           expires_at: string
         }
         Insert: {
+          link_hash?: string | null
           id?: string
           project_id: string
           email: string
@@ -377,6 +379,19 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      create_invite_link: {
+        Args: { p_project: string; p_email: string; p_role: Database['public']['Enums']['project_role'] }
+        Returns: string
+      }
+      inspect_invite_link: {
+        Args: { p_token: string }
+        Returns: {
+          email: string
+          project_name: string
+          role: Database['public']['Enums']['project_role']
+          account_exists: boolean
+        }[]
+      }
       list_project_members: {
         Args: { p_project: string }
         Returns: { user_id: string; role: Database['public']['Enums']['project_role']; email: string | null }[]

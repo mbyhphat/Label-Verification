@@ -43,7 +43,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
           <Brand />
           {query.isError ? <Failure error={query.error} retry={query.refetch} /> : (
             <Empty title="No active projects">
-              Ask a project admin to invite {email}, then open the link in your email.
+              Ask a project admin for a private invite link for {email}.
               <Button className="mt-5 block mx-auto" onClick={() => query.refetch()} disabled={query.isFetching}>
                 Check access again
               </Button>

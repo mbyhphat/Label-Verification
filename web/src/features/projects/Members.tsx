@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FunctionsHttpError } from '@supabase/supabase-js'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Copy } from 'lucide-react'
 import { Failure, Loading } from '@/components/layout/Feedback'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +13,8 @@ export function Members({ userId }: { userId: string }) {
   const project = useProject()
   const roles: Role[] = project.role === 'owner' ? ['reviewer', 'viewer', 'admin'] : ['reviewer', 'viewer']
   const [email, setEmail] = useState('')
+  const [link, setLink] = useState<{ email: string; url: string }>()
+  const [copyStatus, setCopyStatus] = useState('')
   const [role, setRole] = useState<Role>('reviewer')
   const client = useQueryClient()
   const queryKey = ['team', project.id]
@@ -34,14 +35,12 @@ export function Members({ userId }: { userId: string }) {
   })
   const invite = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.functions.invoke('invite-member', {
-        body: { projectId: project.id, email: email.trim(), role },
+      const { data, error } = await supabase.rpc('create_invite_link', {
+        p_project: project.id, p_email: email.trim(), p_role: role,
       })
-      if (error instanceof FunctionsHttpError) {
-        const response = await error.context.json().catch(() => null)
-        throw new Error(response?.error || 'Could not send the invitation. Check the invite-member function.')
-      }
       if (error) throw error
+      setLink({ email: email.trim().toLowerCase(), url: window.location.origin + '/#invite=' + data })
+      setCopyStatus('')
     },
     onSuccess: async () => {
       setEmail('')
@@ -73,7 +72,7 @@ export function Members({ userId }: { userId: string }) {
   return (
     <section className="panel padded">
       <h2>Members</h2>
-      <p>Invite a teammate by email. They’ll get access once they accept.</p>
+      <p>Share a private link with your teammate. No email will be sent.</p>
       <form className="admin-form" onSubmit={event => {
         event.preventDefault()
         if (!invite.isPending && roles.includes(role)) invite.mutate()
@@ -86,9 +85,26 @@ export function Members({ userId }: { userId: string }) {
             onChange={event => setRole(event.target.value as Role)}>{options}</select>
           <ChevronDown size={16} />
         </div>
-        <Button type="submit" disabled={!email.trim() || invite.isPending}>{invite.isPending ? 'Sending…' : 'Invite'}</Button>
+        <Button type="submit" disabled={!email.trim() || invite.isPending}>{invite.isPending ? 'Creating…' : 'Create invite'}</Button>
       </form>
-      {invite.isSuccess && <p role="status">Invitation sent.</p>}
+      {link && team.data.invitations.some(item => item.email === link.email) && (
+        <div className="space-y-3 rounded-lg bg-muted p-4">
+          <p className="break-words">Only share this link with <strong>{link.email}</strong>. It expires in 7 days
+            and works once. Copy it now. To replace a lost link, cancel the invite and create another.</p>
+          <div className="admin-form">
+            <Input aria-label="Invite link" readOnly value={link.url} onFocus={event => event.target.select()} />
+            <Button variant="outline" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(link.url)
+                setCopyStatus('Link copied.')
+              } catch {
+                setCopyStatus('Select the link and copy it manually.')
+              }
+            }}><Copy /> Copy invite link</Button>
+          </div>
+          {copyStatus && <p role="status">{copyStatus}</p>}
+        </div>
+      )}
       {invite.isError && <p role="alert" className="text-destructive">{formatSupabaseError(invite.error)}</p>}
       {cancel.isError && <p role="alert" className="text-destructive">{formatSupabaseError(cancel.error)}</p>}
       {update.isError && <p role="alert" className="text-destructive">{formatSupabaseError(update.error)}</p>}
@@ -103,7 +119,7 @@ export function Members({ userId }: { userId: string }) {
             {roles.includes(item.role) && <Button variant="ghost" size="sm" disabled={cancel.isPending}
               onClick={() => {
                 if (window.confirm('Cancel the invitation for ' + item.email + '?')) {
-                  invite.reset()
+                  if (link?.email === item.email) setLink(undefined)
                   cancel.mutate(item.id)
                 }
               }}>Cancel invite</Button>}

@@ -11,7 +11,7 @@ const samples = Array.from({ length: 103 }, (_, i) => ({
   privacy_mask: [{ label: 'EQUIPMENT_IDENTIFIER', start: 0, end: 7, value: 'Valve A' }],
 }))
 
-test('Invite by email, set a first password and accept as an existing user', async t => {
+test('Share one-time links, create a password, restore a session and join with an existing account', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
   const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
@@ -21,7 +21,7 @@ test('Invite by email, set a first password and accept as an existing user', asy
   t.after(() => browser.close())
   const page = await browser.newPage()
   page.setDefaultTimeout(10000)
-  const { errors, existingUser, openInvite } = await installApi(page, t)
+  const { errors, existingUser, calls } = await installApi(page, t)
   const button = name => page.getByRole('button', { name, exact: true })
   await existingUser('existing@example.org')
   await page.goto(server.resolvedUrls.local[0])
@@ -30,13 +30,23 @@ test('Invite by email, set a first password and accept as an existing user', asy
   await page.locator('form button[type=submit]').click()
   await page.getByRole('link', { name: 'Settings' }).click()
   const overview = await page.getByRole('link', { name: 'Overview' }).getAttribute('href')
+  const links = []
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   for (const email of ['new@example.org', 'existing@example.org']) {
     await page.getByLabel('Invite email').fill(email)
     assert.equal(await page.getByLabel('New member role').inputValue(), 'reviewer')
-    await button('Invite').click()
+    await button('Create invite').click()
     await page.getByRole('listitem').filter({ hasText: email }).getByText('Pending').waitFor()
+    await button('Copy invite link').click()
+    await page.getByText('Link copied.').waitFor()
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+    assert.match(link, /\/#invite=[0-9a-f-]{36}$/)
+    assert.ok(!link.includes(email))
+    links.push(link)
   }
-  await openInvite('new@example.org')
+  await page.goto(links[0])
+  await page.getByText(/Sign out to continue/).waitFor()
+  await button('Sign out').click()
   await page.getByLabel('Create a password').fill('test-password')
   await page.getByLabel('Confirm password').fill('mismatch')
   await button('Create password and join').click()
@@ -46,8 +56,17 @@ test('Invite by email, set a first password and accept as an existing user', asy
   await page.waitForURL(url => url.pathname === overview && !url.search && !url.hash)
   await page.getByRole('link', { name: 'Review', exact: true }).waitFor()
   assert.equal(await page.getByRole('link', { name: 'Settings' }).count(), 0)
-  await openInvite('existing@example.org')
-  await button('Accept invitation').click()
+  await page.reload()
+  await page.getByRole('link', { name: 'Review', exact: true }).waitFor()
+  await page.goto(links[0])
+  await page.getByText('Invitation unavailable').waitFor()
+  await button('Sign out').click()
+  await page.getByRole('link', { name: 'Go to workspace' }).click()
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor()
+  await page.goto(links[1])
+  await page.getByLabel('Password', { exact: true }).fill('test-password')
+  await button('Sign in and join').click()
+  assert.equal(calls.filter(key => key === 'invite-member').length, 1)
   await page.waitForURL(url => url.pathname === overview && !url.search && !url.hash)
   await page.getByRole('link', { name: 'Review', exact: true }).waitFor()
   assert.deepEqual(errors, [])
