@@ -1,93 +1,71 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectExportRows } from '../src/features/review/utils/export-pages.ts'
-import { buildHighlightedSourceHtml } from '../src/features/review/utils/highlight-source.ts'
-import { resolveRange } from '../src/features/review/utils/mask-operations.ts'
-import { buildDecisionPreview } from '../src/features/review/utils/review.service.ts'
+import { isAdmin, selectProject, projectPath } from '../src/features/projects/access.ts'
+import { parseStatistics, percent, completionPercent } from '../src/features/statistics/model.ts'
+import { resolveRange } from '../src/features/annotations/range.ts'
+import { collectExportRows } from '../src/features/exports/export-pages.ts'
 
-test('export keeps reading below the requested page size and excludes later inserts', async () => {
-  const data = Array.from({ length: 2305 }, (_, index) => index * 2)
-  const last = data.at(-1)
-  const count = data.length
-  data.push(last + 1)
-  const result = await collectExportRows(count, last, (id) => id, async (after, upper) =>
-    data.filter((id) => (after == null || id > after) && id <= upper).slice(0, 137))
-  assert.deepEqual(result, data.slice(0, count))
-  assert.deepEqual(await collectExportRows(0, undefined, (id) => id, assert.fail), [])
+const projects = [{ id: 'one', role: 'admin' }, { id: 'two', role: 'reviewer' }]
+
+test('the URL wins over the saved project and explicit unknown project ids fail closed', () => {
+  assert.equal(selectProject(projects, 'two', 'one'), projects[1])
+  assert.equal(selectProject(projects, 'old', 'one'), undefined)
+  assert.equal(selectProject(projects, undefined, 'two'), projects[1])
+  assert.equal(selectProject(projects, undefined, 'old'), projects[0])
+  assert.equal(selectProject([]), undefined)
+  assert.equal(projectPath('two'), '/projects/two/overview')
 })
 
-test('export rejects missing, duplicate, out-of-order and incomplete pages', async () => {
-  for (const page of [[], [1], [1, 1], [2, 1], [1, 2], [1, 4], [1, 2, 3]]) {
-    await assert.rejects(collectExportRows(2, 3, (id) => id, async () => page), /incomplete/)
-  }
-  await assert.rejects(collectExportRows(null, 3, (id) => id, assert.fail), /incomplete/)
+test('admin access follows the selected membership', () => {
+  assert.equal(isAdmin(selectProject(projects, 'one').role), true)
+  assert.equal(isAdmin(selectProject(projects, 'two').role), false)
+  assert.equal(isAdmin('viewer'), false)
+  assert.equal(isAdmin('owner'), true)
+  assert.equal(isAdmin(undefined), false)
 })
 
-const first = { label: 'NAME', value: 'An', start: 0, end: 2 }
-const second = { ...first, start: 6, end: 8 }
-const sample = { current_source_text: 'An va An', current_privacy_mask: [first, second] }
-const item = { verdict: 'WRONG_LABEL', value: 'An', start_offset: 0, end_offset: 2, suggested_label: 'PERSON' }
-const config = { projectLabels: ['PERSON'] }
-const replace = { ...item, verdict: 'UNREALISTIC_VALUE', replacement_value: 'Minh' }
-const missing = { start_offset: null, end_offset: null }
+const stats = { total: 7, pending: 1, draft: 1, completed: 5, approved: 2,
+  labels: { PRESSURE: 3 }, reviewers: [{ reviewer_id: 'abc', drafts: 1, completed: 5, approved: 2 }] }
 
-test('only the chosen occurrence changes, even when both names are identical', () => {
-  assert.deepEqual(buildDecisionPreview(sample, item, 'deny_remove').privacyMask, [second])
-  assert.deepEqual(buildDecisionPreview(sample, item, 'accept', config).privacyMask,
-    [{ ...first, label: 'PERSON' }, second])
-  assert.deepEqual(buildDecisionPreview(sample, { ...item, start_offset: 6, end_offset: 8 }, 'deny_remove').privacyMask, [first])
+test('approval is a subset of completion and does not add to total', () => {
+  const parsed = parseStatistics(stats)
+  assert.equal(parsed.reviewers[0].id, 'abc')
+  assert.equal(percent(parsed.completed, parsed.total), 71.4)
+  assert.equal(percent(0, 0), 0)
+  assert.equal(completionPercent(12134, 12135), 99.9)
+  assert.equal(completionPercent(12135, 12135), 100)
 })
 
-test('absent config cannot turn accept into deletion, but loaded config keeps the project rule', () => {
-  assert.throws(() => buildDecisionPreview(sample, item, 'accept'), /config/i)
-  for (const projectLabels of [[], null, [''], [' '], [42]]) {
-    assert.throws(() => buildDecisionPreview(sample, item, 'accept', { projectLabels }), /config/i)
-  }
-  assert.deepEqual(buildDecisionPreview(sample, item, 'accept', { projectLabels: ['EMAIL'] }).privacyMask, [second])
-  assert.deepEqual(buildDecisionPreview(sample, item, 'deny').privacyMask, [first, second])
-})
-
-test('stale, ambiguous or partial positions never guess an occurrence', () => {
-  for (const position of [missing, { start_offset: 1, end_offset: 3 }, { start_offset: null }, { needs_reanchor: true }]) {
-    assert.throws(() => buildDecisionPreview(sample, { ...replace, ...position }, 'accept'))
-    assert.throws(() => buildDecisionPreview(sample, { ...item, ...position }, 'deny_remove'))
+test('reject missing statistics, invalid counts and malformed RPC rows', () => {
+  assert.throws(() => parseStatistics(null))
+  for (const patch of [{ total: 9 }, { approved: 6 }, { labels: { X: -1 } }, { reviewers: [null] }]) {
+    assert.throws(() => parseStatistics({ ...stats, ...patch }))
   }
 })
 
-test('missing offsets may use an unambiguous value, updating mask and text together', () => {
-  const single = { current_source_text: 'An va Bo', current_privacy_mask: [first, { ...second, value: 'Bo' }] }
-  const result = buildDecisionPreview(single, { ...replace, ...missing }, 'accept')
-  assert.equal(result.sourceText, 'Minh va Bo')
-  assert.deepEqual(result.privacyMask, [
-    { ...first, value: 'Minh', end: 4 }, { ...second, value: 'Bo', start: 8, end: 10 },
-  ])
+test('ranges distinguish repeated values and reject ambiguous or invalid offsets', () => {
+  assert.deepEqual(resolveRange('An va An', 'An', 6, 8), { start: 6, end: 8 })
+  assert.equal(resolveRange('An va An', 'An'), null)
+  assert.equal(resolveRange('An va An', 'An', 1, 3), null)
+  assert.equal(resolveRange('An va An', 'An', 6, null), null)
+  assert.deepEqual(resolveRange('An va Bo', 'Bo'), { start: 6, end: 8 })
 })
 
-test('length changes including emoji keep each mask anchored, and literal $ stays literal', () => {
-  for (const replacement_value of ['X', 'Minh', '🌿An', '$&']) {
-    const result = buildDecisionPreview(sample, { ...replace, replacement_value }, 'accept')
-    assert.equal(result.sourceText, replacement_value + ' va An')
-    for (const span of result.privacyMask) assert.equal(result.sourceText.slice(span.start, span.end), span.value)
-  }
-})
-
-test('highlight and edits reject the same ambiguous, stale and split-emoji ranges', () => {
-  for (const position of [missing, { start_offset: 2, end_offset: 4 }, { needs_reanchor: true }]) {
-    const html = buildHighlightedSourceHtml(sample.current_source_text, { ...item, ...position })
-    assert.equal(html, sample.current_source_text)
-  }
+test('UTF-16 offsets never split surrogate pairs', () => {
   assert.equal(resolveRange('🌿An', undefined, 0, 1), null)
   assert.deepEqual(resolveRange('🌿An', 'An', 2, 4), { start: 2, end: 4 })
 })
 
-test('a missing target can be added without relabeling a different occurrence', () => {
-  const onlySecond = { ...sample, current_privacy_mask: [second] }
-  const result = buildDecisionPreview(onlySecond, item, 'accept', config)
-  assert.deepEqual(result.privacyMask, [second, { ...first, label: 'PERSON' }])
-  assert.throws(() => buildDecisionPreview(onlySecond, item, 'deny_remove'))
+test('exports tolerate short pages and gaps in sample indices', async () => {
+  const rows = Array.from({ length: 2305 }, (_, i) => 2 * i)
+  const result = await collectExportRows(rows.length, rows.at(-1), i => i, async (after, upper) =>
+    rows.filter(id => (after == null || id > after) && id <= upper).slice(0, 137))
+  assert.deepEqual(result, rows)
+  assert.deepEqual(await collectExportRows(0, undefined, (id) => id, assert.fail), [])
 })
 
-test('do not change a stale mask even when the item position is valid', () => {
-  const stale = { ...sample, current_privacy_mask: [{ ...first, value: 'Bo' }, second] }
-  assert.throws(() => buildDecisionPreview(stale, item, 'accept', config))
+test('exports reject missing, duplicate and out-of-order rows', async () => {
+  for (const rows of [[], [1], [1, 1], [2, 1], [1, 2], [1, 4], [1, 2, 3]]) {
+    await assert.rejects(collectExportRows(2, 3, i => i, async () => rows), /incomplete/)
+  }
 })

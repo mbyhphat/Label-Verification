@@ -1,0 +1,96 @@
+import { useRef, useState } from 'react'
+import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, Database,
+  LayoutDashboard, Menu, X, ScanText, Settings2,
+} from 'lucide-react'
+import { SignOut } from '@/features/auth/SignOut'
+import { isAdmin, projectPath, type Project } from '@/features/projects/access'
+import { Button } from '@/components/ui/button'
+import { Brand } from './Feedback'
+
+const workspace = [
+  { path: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { path: 'datasets', label: 'Datasets', Icon: Database },
+  { path: 'review', label: 'Review', Icon: ScanText },
+]
+const admin = [
+  { path: 'imports', label: 'Imports', Icon: ArrowDownToLine },
+  { path: 'exports', label: 'Exports', Icon: ArrowUpFromLine },
+  { path: 'statistics', label: 'Statistics', Icon: ChartColumn },
+  { path: 'settings', label: 'Settings', Icon: Settings2 },
+]
+
+export function WorkspaceLayout({ project, projects, email }: { project: Project; projects: Project[]; email: string }) {
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  const groups = [{ name: 'Workspace', links: workspace }]
+  if (isAdmin(project.role)) groups.push({ name: 'Admin', links: admin })
+
+  return (
+    <div className="shell">
+      <a className="skip" href="#main">Skip to content</a>
+      <aside className="rail" onKeyDown={event => {
+        if (menuOpen && event.key === 'Escape') {
+          setMenuOpen(false)
+          toggle.current?.focus()
+        }
+      }}>
+        <div className="rail-heading">
+          <Brand />
+          <Button ref={toggle} className="min-[881px]:hidden hover:text-white aria-expanded:text-white" size="icon" variant="ghost"
+            aria-expanded={menuOpen} aria-controls="navigation" aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            onClick={() => setMenuOpen(!menuOpen)}>
+            {menuOpen ? <X /> : <Menu />}
+          </Button>
+        </div>
+        <div id="navigation" className="rail-body" data-open={menuOpen}>
+          <div className="switcher">
+            <span className="eyebrow">Project</span>
+            <div className="relative">
+              <select aria-label="Project" value={project.id}
+                onChange={event => {
+                  setMenuOpen(false)
+                  navigate(projectPath(event.target.value))
+                }}>
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <ChevronDown size={16} />
+            </div>
+          </div>
+          <nav aria-label="Project navigation">
+            {groups.map(group => (
+              <div className="nav-group" key={group.name}>
+                {group.name === 'Admin' && <span className="eyebrow">Administration</span>}
+                {group.links.map(({ path, label, Icon }) => (
+                  <NavLink key={path} onClick={() => setMenuOpen(false)} to={{
+                    pathname: projectPath(project.id, path),
+                    search: params.has('dataset') ? '?dataset=' + encodeURIComponent(params.get('dataset')!) : '',
+                  }}>
+                    <Icon size={18} />{label}
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="account">
+            <div className="account-identity">
+              <span className="avatar">{email.slice(0, 2).toUpperCase()}</span>
+              <div className="min-w-0">
+                <div className="truncate text-sm" title={email}>{email}</div>
+                <p className="text-xs capitalize">{project.role}</p>
+              </div>
+            </div>
+            <SignOut />
+          </div>
+        </div>
+      </aside>
+      <div className="min-w-0">
+        <main id="main" tabIndex={-1} className="content"><Outlet context={project} /></main>
+      </div>
+    </div>
+  )
+}

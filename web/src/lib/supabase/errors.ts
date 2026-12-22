@@ -1,44 +1,17 @@
-const errorHints: Record<string, string> = {
-  lock_conflict:
-    'Item này đang được người khác giữ lock. Hãy thử lại sau.',
-  lock_conflict_or_stale_version:
-    'Item này đang được người khác giữ lock hoặc dữ liệu đã cũ. Hãy refresh danh sách rồi thử lại.',
-  lock_required:
-    'Bạn cần acquire lock trước khi submit item này.',
-  stale_version:
-    'Dữ liệu đã thay đổi ở phiên bản mới hơn. Hãy mở lại sample trước khi submit.',
-  not_allowed:
-    'Tài khoản này chưa có quyền review project.',
-  not_authenticated:
-    'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.',
-  entity_import_exists:
-    'Entity này đã được import. Bật Replace nếu muốn ghi đè.',
-  sample_count_changed:
-    'Dataset đã tồn tại nhưng số sample khác với file mới.',
-  samples_changed:
-    'Dataset đã tồn tại nhưng samples.json đã thay đổi.',
-  chunk_offset_mismatch:
-    'Import samples bị gián đoạn giữa chừng. Xóa dataset rồi import lại.',
-  invalid_privacy_mask:
-    'Vị trí hoặc nội dung tag không khớp với văn bản. Hãy kiểm tra lại trong editor.',
-  invalid_review_row:
-    'Có audit row thiếu value hoặc sample_index không hợp lệ. Deploy lại Edge Function mới nhất hoặc sửa audit.json.',
-  invalid_review_rows:
-    'Payload review_rows không hợp lệ.',
+const hints: Record<string, string> = {
+  not_allowed: 'Your account does not have access to this project.',
+  sample_unavailable: 'This sample is locked or no longer available.',
+  lock_required: 'Your editing session has expired. Reopen the sample to continue.',
+  stale_version: 'This sample has changed. Reload it to see the latest version.',
+  invalid_credentials: 'Check your email address and password.',
+  PGRST205: 'The workspace schema is unavailable. Check the Supabase project and V2 migrations.',
 }
 
 export function formatSupabaseError(error: unknown) {
-  if (!error) {
-    return 'Unknown Supabase error.'
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = String(error.message)
+    const code = 'code' in error ? String(error.code) : ''
+    return hints[code] ?? hints[message] ?? message
   }
-
-  if (typeof error === 'object' && 'message' in error) {
-    const message = String((error as { message?: string }).message ?? '')
-    for (const [code, hint] of Object.entries(errorHints)) {
-      if (message === code || message.startsWith(code + ':')) return hint
-    }
-    return message
-  }
-
-  return String(error)
+  return 'Unable to reach the workspace. Please try again.'
 }
