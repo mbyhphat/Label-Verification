@@ -46,20 +46,41 @@ const shortcuts = [
 
 const discard = 'Discard unsaved changes to this sample?'
 
-export function SampleDialog({ session, sample, userId, viewer, labels, onLabel }: {
+type CalibrationSession = {
+  original: Draft
+  action: string
+  notice: string
+  error: string
+  busy: boolean
+  close: () => void
+  move: (direction: -1 | 1) => void
+  complete: (draft: Draft) => void
+}
+
+type DialogProps = {
+  userId: string
+  labels: string[]
+  onLabel?: (label: string) => void
+} & ({
   session: ReturnType<typeof useReviewSession>
   sample: Sample
-  userId: string
   viewer: boolean
-  labels: string[]
-  onLabel: (label: string) => void
-}) {
+} | {
+  calibration: CalibrationSession
+  sample: Draft & Pick<Sample, 'language' | 'sample_index' | 'review_status'>
+})
+
+export function SampleDialog(props: DialogProps) {
+  const { sample, userId, labels, onLabel } = props
+  const review = 'session' in props ? props : undefined
+  const calibration = 'calibration' in props ? props.calibration : undefined
   const admin = isAdmin(useProject().role)
   const [showHistory, setShowHistory] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const help = useRef<HTMLDialogElement>(null)
   const nextTag = useRef(0)
-  const { close, complete, move, lock, error, busy, notice, reconnect } = session
+  const { close, complete, move, error, busy, notice } = 'session' in props ? props.session : props.calibration
+  const lock = review?.session.lock ?? 'active'
   const [history, setHistory] = useState<History>({ past: [], current: sample, future: [] })
   const [preview, setPreview] = useState<Draft>()
   const [selected, select] = useState<string>()
@@ -69,9 +90,9 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
   const [warning, warn] = useState('')
   const draft = history.current
   const dirty = !sameDraft(sample, draft) || (!!preview && !sameDraft(preview, draft))
-  const readOnly = sample.approved_at ? 'Locked by an admin.' : viewer ? 'Viewer access.'
-    : !sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
-  const reviewer = sample.completed_by ?? sample.updated_by
+  const readOnly = review?.sample.approved_at ? 'Locked by an admin.' : review?.viewer ? 'Viewer access.'
+    : review && !review.sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
+  const reviewer = review?.sample.completed_by ?? review?.sample.updated_by
   const disabled = showHistory || !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
 
   useBlocker(() => dirty && !window.confirm(discard))
@@ -124,7 +145,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
     const id = target.id ?? 'local-' + ++nextTag.current
     update(commit(history, setTag(draft, target, label, id)))
     select(id)
-    onLabel(label)
+    onLabel?.(label)
   }
 
   function remove(id: string) {
@@ -207,20 +228,22 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
           </p>
         </div>
         <div className="sample-controls">
-          <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
+          {review && <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
             onClick={() => { reset(); setShowHistory(!showHistory) }}>
             <HistoryIcon />{showHistory ? 'Back to tags' : 'History'}
-          </Button>
-          {admin && !showHistory && <SampleActions sample={sample} manage={session.manage}
+          </Button>}
+          {review && admin && !showHistory && <SampleActions sample={review.sample} manage={review.session.manage}
             disabled={busy || lock !== 'active' || dirty || !!preview || !!resizing} />}
           <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
         </div>
       </header>
       <>
         {!showHistory && !readOnly && !preview && <div className="editor-tools">
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
+          {calibration ? <Button variant="outline" size="sm" disabled={busy}
+            onClick={() => update(commit(history, calibration.original))}>Reset to original</Button>
+          : <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
             <PencilLine />Edit text
-          </Button>
+          </Button>}
           <Button variant="ghost" size="icon-sm" disabled={busy || !history.past.length} onClick={() => update(undo(history))}
             title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 /></Button>
           <Button variant="ghost" size="icon-sm" disabled={busy || !history.future.length} onClick={() => update(redo(history))}
@@ -240,7 +263,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
             <dl>
               {shortcuts.map(([action, keys]) => (
                 <div key={action} className="flex justify-between gap-2 py-2 border-t">
-                  <dt>{action}</dt>
+                  <dt>{calibration && keys === 'Enter' ? calibration.action : action}</dt>
                   <dd className="flex gap-1">{keys.split(' ').map(key => <kbd key={key}>{key}</kbd>)}</dd>
                 </div>
               ))}
@@ -252,7 +275,7 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
         {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
           apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
           : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!showHistory && !readOnly && !busy}
-            historyPanel={showHistory ? <SampleHistory sampleId={sample.id} userId={userId} /> : null}
+            historyPanel={review && showHistory ? <SampleHistory sampleId={review.sample.id} userId={userId} /> : null}
             selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
         {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}
           labels={labels} onPick={choose} dismiss={reset} />}
@@ -269,12 +292,12 @@ export function SampleDialog({ session, sample, userId, viewer, labels, onLabel 
           {lock === 'lost' ? <>
             {dirty && <Button variant="ghost" onClick={copyChanges}>Copy changes</Button>}
             {copyStatus && <span role="status">{copyStatus}</span>}
-            <Button variant="outline" disabled={busy} onClick={reconnect}>Resume review</Button>
+            <Button variant="outline" disabled={busy} onClick={review?.session.reconnect}>Resume review</Button>
           </> : !preview && !showHistory && <>
             <Button variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
             <Button onClick={() => complete(draft)} disabled={disabled}
-              title="Complete and open the next pending sample (Enter)">
-              <Check />Complete
+              title={calibration?.action ?? 'Complete and open the next pending sample (Enter)'}>
+              <Check />{calibration?.action ?? 'Complete'}
             </Button>
           </>}
         </>}

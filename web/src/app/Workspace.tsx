@@ -10,6 +10,7 @@ import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout'
 import { Overview } from '@/features/datasets/Overview'
 import { Datasets } from '@/features/datasets/Datasets'
 import { Review } from '@/features/review/Review'
+import { Calibration } from '@/features/calibration/Calibration'
 import { Activity } from '@/features/projects/Activity'
 import { NewProject } from '@/features/projects/NewProject'
 import { Settings } from '@/features/projects/Settings'
@@ -63,6 +64,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
         <Route path="overview" element={<Overview />} />
         <Route path="datasets" element={<Datasets />} />
         <Route path="review" element={<Review userId={userId} />} />
+        <Route path="calibration" element={<Calibration userId={userId} />} />
         <Route element={<AdminOnly />}>
           <Route path="imports" element={<Activity kind="imports" />} />
           <Route path="exports" element={<Activity kind="exports" />} />

@@ -349,6 +349,23 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      configure_calibration: {
+        Args: {
+          p_dataset: string; p_name: string; p_instructions: string; p_size: number
+          p_labels: string[]; p_indices: number[]; p_members: string[]; p_start: boolean; p_round?: string
+        }
+        Returns: string
+      }
+      calibration_rounds: { Args: { p_project: string }; Returns: Json }
+      calibration_items: { Args: { p_round: string }; Returns: Json }
+      advance_calibration: { Args: { p_round: string; p_action: string }; Returns: undefined }
+      save_calibration: {
+        Args: {
+          p_round: string; p_index: number; p_annotations: Json; p_version: number
+          p_decision?: boolean; p_note?: string
+        }
+        Returns: Json
+      }
       add_project_labels: {
         Args: {
           p_project_id: string

@@ -1,0 +1,115 @@
+import { useState, type FormEvent } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase/client'
+import { formatSupabaseError } from '@/lib/supabase/errors'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Empty, Failure, Loading } from '@/components/layout/Feedback'
+import { useProjectMembers, useProjectLabels } from '../projects/queries'
+import { useProject } from '../projects/useProject'
+import { useDatasets } from '../datasets/queries'
+import type { Round } from './agreement'
+
+function toggle(list: string[], value: string) {
+  return list.includes(value) ? list.filter(v => v !== value) : [...list, value]
+}
+
+export function RoundForm({ round, dataset, userId, open }: {
+  round?: Round; dataset: string | null; userId: string; open: (id?: string) => void
+}) {
+  const { id } = useProject()
+  const datasets = useDatasets(id)
+  const members = useProjectMembers(id)
+  const labels = useProjectLabels(id)
+  const client = useQueryClient()
+  const [mode, setMode] = useState(round?.indices.length ? 'manual' : round?.labels.length ? 'labels' : 'random')
+  const [selected, select] = useState(round?.participants)
+  const [filter, setFilter] = useState(round?.labels ?? [])
+  const eligible = (members.data ?? []).filter(m => m.role !== 'viewer')
+  const participants = eligible.map(m => m.user_id).filter(uid => !selected || selected.includes(uid))
+  const save = useMutation({
+    mutationFn: async ({ form, start }: { form: FormData; start: boolean }) => {
+      const field = (name: string) => String(form.get(name) ?? '').trim()
+      const indices = mode === 'manual' ? field('samples').split(/[\s,]+/).map(n => Number(n.replace(/^#/, '')) - 1) : []
+      if (indices.some(i => !Number.isSafeInteger(i) || i < 0 || i > 2147483647) || new Set(indices).size !== indices.length)
+        throw new Error('Enter distinct sample numbers starting at 1.')
+      if (!field('name')) throw new Error('Enter a round name.')
+      const { data, error } = await supabase.rpc('configure_calibration', {
+        p_dataset: field('dataset'), p_name: field('name'), p_instructions: field('instructions'),
+        p_size: indices.length || Number(field('size')), p_indices: indices, p_labels: mode === 'labels' ? filter : [],
+        p_members: participants, p_start: start, p_round: round?.id,
+      })
+      if (error) throw error
+      return start ? data : undefined
+    },
+    onSuccess: async rid => {
+      await client.invalidateQueries({ queryKey: ['calibration', id] })
+      open(rid)
+    },
+  })
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const button = (event.nativeEvent as SubmitEvent).submitter
+    save.mutate({ form: new FormData(event.currentTarget), start: button?.getAttribute('value') === 'start' })
+  }
+  const failed = [members, datasets, labels].find(query => query.isError)
+  if (failed) return <Failure error={failed.error} retry={failed.refetch} />
+  if (!datasets.data || !members.data || !labels.data) return <Loading />
+  if (!datasets.data.length) return <Empty title="No datasets">Import a dataset to start calibration.</Empty>
+  return <form className="max-w-3xl space-y-6" onSubmit={submit}>
+    <h2>{round ? 'Edit draft' : 'New round'}</h2>
+    <label className="grid gap-2">Round name
+      <Input required maxLength={160} name="name" defaultValue={round?.name} placeholder="Initial calibration" />
+    </label>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <label className="grid gap-2 min-w-0">Dataset
+        <select name="dataset" defaultValue={round?.dataset_id ?? dataset ?? undefined}>
+          {datasets.data.map(d => <option value={d.id} key={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-2">Sampling
+        <select value={mode} onChange={e => setMode(e.target.value)}>
+          <option value="random">Random</option><option value="labels">Random by label</option>
+          <option value="manual">Manual selection</option>
+        </select>
+      </label>
+    </div>
+    {mode === 'labels' && <fieldset>
+      <legend>Include samples with any selected original label</legend>
+      <div className="flex flex-wrap gap-3 mt-2 max-h-44 overflow-auto">
+        {labels.data.map(l => <label key={l} className="flex gap-2 items-center">
+          <input type="checkbox" checked={filter.includes(l)} onChange={() => setFilter(toggle(filter, l))} />{l}
+        </label>)}
+      </div>
+    </fieldset>}
+    {mode === 'manual' ? <label className="grid gap-2">Sample numbers, separated by commas or spaces
+      <Textarea required name="samples" placeholder="#00001, #00042" defaultValue={round?.indices.map(i => i + 1).join(', ')} />
+    </label> : <label className="grid gap-2">Number of samples
+      <Input className="max-w-40" required name="size" type="number" min={1} defaultValue={round?.size ?? 50} />
+    </label>}
+    <fieldset>
+      <legend>Participants · {participants.length} selected</legend>
+      <label className="flex gap-2 items-center my-2"><input type="checkbox" checked={participants.length === eligible.length}
+        onChange={e => select(e.target.checked ? undefined : [])} /> Select all</label>
+      {eligible.map(m => <label key={m.user_id} className="flex items-center gap-3 py-2 border-t">
+        <input type="checkbox" checked={participants.includes(m.user_id)} onChange={() => select(toggle(participants, m.user_id))} />
+        <code className="text-sm break-all">{m.user_id === userId ? 'You' : m.user_id}</code>
+        <span className="text-muted-foreground capitalize ml-auto">{m.role}</span>
+      </label>)}
+      {participants.length < 2 && <p>Select at least two project members with review access.</p>}
+    </fieldset>
+    <label className="grid gap-2">Instructions (optional)
+      <Textarea name="instructions" defaultValue={round?.instructions} />
+    </label>
+    <p>Starting freezes the imported text and tags for everyone. Reviews and exports stay unchanged.</p>
+    {save.error && <p role="alert" className="text-destructive">{formatSupabaseError(save.error)}</p>}
+    <div className="flex gap-2 flex-wrap">
+      <Button variant="outline" type="button" disabled={save.isPending} onClick={() => open()}>Cancel</Button>
+      <Button variant="outline" type="submit" value="draft"
+        disabled={save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length)}>Save draft</Button>
+      <Button type="submit" value="start"
+        disabled={save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length)}>Start round</Button>
+    </div>
+  </form>
+}

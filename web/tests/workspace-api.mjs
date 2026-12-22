@@ -27,11 +27,25 @@ export async function installApi(page, t) {
         return { access_token: 'test.only.token', refresh_token: 'test', expires_in: 3600, token_type: 'bearer', user }
       case 'user': return user
       case 'projects': return rows('select id, name from projects')
-      case 'project_members': return rows('select * from project_members')
+      case 'project_members': return rows('select * from project_members where $1::uuid is null or user_id=$1', [param('user_id')])
       case 'project_labels': return rows('select label from project_labels where project_id=$1 order by label', [project])
       case 'datasets':
         return rows('select id, name, ready_at from datasets where project_id=$1 and ready_at is not null order by ready_at desc', [project])
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
+      case 'calibration_rounds': return scalar('select calibration_rounds($1)', [body.p_project])
+      case 'calibration_items': return scalar('select calibration_items($1)', [body.p_round])
+      case 'configure_calibration':
+        return scalar('select configure_calibration($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
+          body.p_dataset, body.p_name, body.p_instructions, body.p_size, body.p_labels, body.p_indices,
+          body.p_members, body.p_start, body.p_round ?? null,
+        ])
+      case 'save_calibration':
+        return scalar('select save_calibration($1,$2,$3,$4,$5,$6)', [
+          body.p_round, body.p_index, JSON.stringify(body.p_annotations), body.p_version, body.p_decision, body.p_note,
+        ])
+      case 'advance_calibration':
+        await rows('select advance_calibration($1,$2)', [body.p_round, body.p_action])
+        return null
       case 'audit_events':
         return rows(`select id, action, actor_id, changes, created_at from audit_events
           where sample_id=$1 and ($2::bigint is null or id < $2) order by id desc limit 21`,
@@ -104,5 +118,20 @@ export async function installApi(page, t) {
       ['b'.repeat(64)])
     await rows('select import_sample_batch($1,$2,0,$3)', [run.id, run.file_sha256, JSON.stringify([sample])])
   }
-  return { calls, errors, importAnotherDataset }
+  async function addReviewer() {
+    await db.exec(`
+      reset role;
+      insert into auth.users values ('22222222-2222-2222-2222-222222222222');
+      set role authenticated;
+      select set_project_member((select id from projects), '22222222-2222-2222-2222-222222222222', 'reviewer');
+    `)
+  }
+  async function submitReviewerAnswer(round) {
+    await db.transaction(async tx => {
+      await tx.exec("set local request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222'")
+      await tx.query("select save_calibration($1,0,'[]',0)", [round])
+      await tx.query("select advance_calibration($1,'submit')", [round])
+    })
+  }
+  return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer }
 }
