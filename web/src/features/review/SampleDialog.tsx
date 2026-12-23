@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { Check, History as HistoryIcon, Keyboard, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, History as HistoryIcon, Keyboard, LockKeyhole, LockOpen, Trash2, PencilLine, Redo2, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AnnotatedText, SourceEditor } from '../annotations/AnnotatedText'
 import { LabelPicker, type SelectionTarget } from '../annotations/LabelPicker'
@@ -73,6 +73,7 @@ type DialogProps = {
 export function SampleDialog(props: DialogProps) {
   const { sample, userId, labels, onLabel } = props
   const review = 'session' in props ? props : undefined
+  const match = review?.session.match
   const calibration = 'calibration' in props ? props.calibration : undefined
   const admin = isAdmin(useProject().role)
   const [showHistory, setShowHistory] = useState(false)
@@ -228,6 +229,13 @@ export function SampleDialog(props: DialogProps) {
           </p>
         </div>
         <div className="sample-controls">
+          {match && !showHistory && !preview && <>
+            <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing}
+              onClick={() => { if (canLeave()) void move(-1) }}><ArrowLeft />Previous</Button>
+            <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing || dirty}
+              title={dirty ? 'Use Complete & next to save changes' : 'Next matching sample'}
+              onClick={() => void move(1)}>Next<ArrowRight /></Button>
+          </>}
           {review && <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
             onClick={() => { reset(); setShowHistory(!showHistory) }}>
             <HistoryIcon />{showHistory ? 'Back to tags' : 'History'}
@@ -282,7 +290,7 @@ export function SampleDialog(props: DialogProps) {
       </>
       {error && <p role="alert" className="review-alert text-destructive">{error}</p>}
       {(!showHistory || dirty || lock !== 'active') && <footer>
-        {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly}</p> : <>
+        {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly} {notice}</p> : <>
           <p role="status" className="text-sm mr-auto">
             {dirty && <strong>Unsaved changes · </strong>}
             {lock === 'lost' ? 'Session ended.'
@@ -296,8 +304,8 @@ export function SampleDialog(props: DialogProps) {
           </> : !preview && !showHistory && <>
             <Button variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
             <Button onClick={() => complete(draft)} disabled={disabled}
-              title={calibration?.action ?? 'Complete and open the next pending sample (Enter)'}>
-              <Check />{calibration?.action ?? 'Complete'}
+              title={calibration?.action ?? (match ? 'Complete and open the next matching sample (Enter)' : 'Complete and open the next pending sample (Enter)')}>
+              <Check />{calibration?.action ?? (match ? 'Complete & next' : 'Complete')}
             </Button>
           </>}
         </>}

@@ -100,12 +100,20 @@ export async function installApi(page, t) {
       case 'import_sample_batch':
         return first('select * from import_sample_batch($1,$2,$3,$4)',
           [body.p_run_id, body.p_sha256, body.p_offset, JSON.stringify(body.p_rows)])
+      case 'list_value_samples':
+        return rows('select * from list_value_samples($1,$2,$3,$4,$5,$6)', [
+          body.p_dataset_id, body.p_label, body.p_value, body.p_cursor, body.p_backward, body.p_limit,
+        ])
       case 'list_samples':
         return rows('select * from list_samples($1,$2,$3,$4,$5,$6,$7)', [
           body.p_dataset_id, body.p_status ?? null, body.p_label ?? null, body.p_search ?? null,
           body.p_reviewer ?? null, body.p_after, body.p_limit,
         ])
       case 'samples': {
+        if (param('id')) {
+          return first(`select id,dataset_id,sample_index,text,annotations,language,version,review_status,approved_at,updated_by,completed_by
+            from samples where dataset_id=$1 and id=$2`, [dataset, param('id')])
+        }
         const next = param('order') === 'sample_index.asc'
         return rows(`select id, approved_at from samples where dataset_id=$1
           and sample_index ${next ? '>' : '<'} $2 order by sample_index ${next ? 'asc' : 'desc'} limit 1`,
@@ -160,9 +168,10 @@ export async function installApi(page, t) {
     }
   })
   async function importAnotherDataset(sample) {
-    const run = await first("select * from begin_dataset_import((select id from projects), 'New dataset', $1, 1)",
-      ['b'.repeat(64)])
-    await rows('select import_sample_batch($1,$2,0,$3)', [run.id, run.file_sha256, JSON.stringify([sample])])
+    const data = Array.isArray(sample) ? sample : [sample]
+    const run = await first("select * from begin_dataset_import((select id from projects), 'New dataset', $1, $2)",
+      ['b'.repeat(64), data.length])
+    await rows('select import_sample_batch($1,$2,0,$3)', [run.id, run.file_sha256, JSON.stringify(data)])
   }
   async function addReviewer() {
     await db.exec(`

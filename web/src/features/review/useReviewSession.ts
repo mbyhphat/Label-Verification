@@ -6,6 +6,17 @@ import { sameDraft } from '../annotations/editor'
 import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type Summary } from './model'
 
 type SampleRow = Pick<Summary, 'id' | 'approved_at'>
+export type ValueMatch = { label: string; value: string }
+
+export async function valueSamples(datasetId: string, match: ValueMatch, cursor: number, limit: number,
+  signal: AbortSignal, backward = false) {
+  const { data, error } = await supabase.rpc('list_value_samples', {
+    p_dataset_id: datasetId, p_label: match.label, p_value: match.value,
+    p_cursor: cursor, p_limit: limit, p_backward: backward,
+  }).abortSignal(signal)
+  if (error) throw error
+  return data
+}
 
 async function release(sample: Pick<Sample, 'id' | 'lock_token'>) {
   if (!sample.lock_token) return
@@ -43,7 +54,7 @@ async function open(datasetId: string, viewer: boolean, row?: SampleRow) {
   return parseSample(data, datasetId, false)
 }
 
-export function useReviewSession(datasetId: string, viewer: boolean) {
+export function useReviewSession(datasetId: string, viewer: boolean, match?: ValueMatch) {
   const client = useQueryClient()
   const [sample, setSample] = useState<Sample | null>(null)
   const [busy, setBusy] = useState(false)
@@ -115,6 +126,11 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
         if (opened) await release(opened)
         return
       }
+      if (opened && match && !opened.annotations.some(a => a.label === match.label && a.value === match.value)) {
+        await release(opened)
+        refresh(true)
+        throw new Error('This sample no longer contains the selected value.')
+      }
       if (!opened) {
         setNotice(previous + ' No pending samples are available in this dataset.')
         refresh()
@@ -136,11 +152,21 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     }
   }
 
-  async function move(direction: -1 | 1) {
+  async function move(direction: -1 | 1, completed = '') {
     if (!sample || busy) return
     setBusy(true)
     setError('')
     try {
+      if (match) {
+        const [row] = await valueSamples(datasetId, match, sample.sample_index, 1, AbortSignal.timeout(20000), direction < 0)
+        if (!mounted.current) return
+        if (row) await start(row, completed)
+        else {
+          setNotice(completed + (direction > 0 ? ' No more matching samples.' : ' No earlier matching samples.'))
+          if (completed) refresh()
+        }
+        return
+      }
       const query = supabase.from('samples').select('id,approved_at').eq('dataset_id', datasetId)
       const adjacent = direction === 1
         ? query.gt('sample_index', sample.sample_index)
@@ -151,6 +177,7 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
       if (data && mounted.current) await start(data)
     } catch (reason) {
       setError(formatSupabaseError(reason))
+      if (completed) refresh()
     } finally {
       setBusy(false)
     }
@@ -240,8 +267,11 @@ export function useReviewSession(datasetId: string, viewer: boolean) {
     // Refresh the queue once when the reviewer returns.
     refresh(!unchanged, mounted.current)
     const message = sampleNumber(sample.sample_index) + (unchanged ? ' unchanged.' : ' completed.')
-    if (mounted.current) await start(undefined, message)
+    if (mounted.current) {
+      if (match) await move(1, message)
+      else await start(undefined, message)
+    }
   }
 
-  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage }
+  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match }
 }

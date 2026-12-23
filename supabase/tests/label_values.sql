@@ -35,13 +35,22 @@ begin
   assert item.value = 'ada' and item.occurrences = 1 and item.samples = 1;
   assert not exists(select from public.label_values(run.dataset_id, 'NAME', '%'));
   assert not exists(select from public.label_values(run.dataset_id, 'UNKNOWN'));
+  assert (select count(*) from public.list_value_samples(run.dataset_id, 'NAME', 'Ada')) = 2;
+  assert (select sample_index from public.list_value_samples(run.dataset_id, 'NAME', 'ada')) = 1;
+  assert (select sample_index from public.list_value_samples(run.dataset_id, 'NAME', 'Ada', -1, false, 1)) = 0;
+  assert (select sample_index from public.list_value_samples(run.dataset_id, 'NAME', 'Ada', 0)) = 1;
+  assert (select sample_index from public.list_value_samples(run.dataset_id, 'NAME', 'Ada', 1, true)) = 0;
+  assert not exists(select from public.list_value_samples(run.dataset_id, 'OTHER', 'Ada', 0));
+  assert not exists(select from public.list_value_samples(run.dataset_id, 'NAME', 'Ad'));
   perform set_config('request.jwt.claim.sub', outsider_id::text, true);
   assert not exists(select from public.label_values(run.dataset_id, 'NAME'));
+  assert not exists(select from public.list_value_samples(run.dataset_id, 'NAME', 'Ada'));
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   perform public.manage_sample(id, version, 'delete') from public.samples
     where dataset_id = run.dataset_id and sample_index = 0;
   assert (select occurrences from public.label_values(run.dataset_id, 'NAME') where value = 'Ada') = 1;
+  assert (select sample_index from public.list_value_samples(run.dataset_id, 'NAME', 'Ada')) = 1;
   reset role;
 end;
 $test$;

@@ -512,6 +512,13 @@ export type Database = {
           locked_until: string | null
         }[]
       }
+      list_value_samples: {
+        Args: {
+          p_dataset_id: string; p_label: string; p_value: string
+          p_cursor?: number; p_backward?: boolean; p_limit?: number
+        }
+        Returns: Database['public']['Functions']['list_samples']['Returns']
+      }
       manage_open_sample: {
         Args: { p_sample_id: string; p_token: string; p_version: number; p_action: string }
         Returns: number

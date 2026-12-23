@@ -1,23 +1,29 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Search } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Search } from 'lucide-react'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DatasetScope } from '@/features/datasets/DatasetScope'
+import { useProject } from '@/features/projects/useProject'
+import { SampleList } from '@/features/review/Review'
+import type { ValueMatch } from '@/features/review/useReviewSession'
 import { supabase } from '@/lib/supabase/client'
 import { formatCount } from './model'
 import { useStatistics } from './queries'
 
 const pageSize = 50
 
-function Values({ datasetId, label }: { datasetId: string; label: string }) {
+function Values({ datasetId, label, hidden, select }: {
+  datasetId: string; label: string; hidden: boolean; select: (value: string) => void
+}) {
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const query = useQuery({
     queryKey: ['statistics', datasetId, 'values', label, search, page],
+    enabled: !hidden,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase.rpc('label_values', {
         p_dataset_id: datasetId, p_label: label, p_search: search || undefined,
@@ -34,6 +40,7 @@ function Values({ datasetId, label }: { datasetId: string; label: string }) {
     setPage(0)
   }
 
+  if (hidden) return null
   return (
     <section className="panel">
       <div className="section-heading">
@@ -63,7 +70,10 @@ function Values({ datasetId, label }: { datasetId: string; label: string }) {
             </TableRow></TableHeader>
             <TableBody>{query.data.map(row => (
               <TableRow key={row.value}>
-                <TableCell className="w-full whitespace-pre-wrap wrap-anywhere">{row.value}</TableCell>
+                <TableCell className="w-full whitespace-pre-wrap wrap-anywhere">
+                  <button className="block w-full text-left text-link underline underline-offset-2"
+                    onClick={() => select(row.value)}>{row.value}</button>
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{formatCount(row.occurrences)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatCount(row.samples)}</TableCell>
               </TableRow>
@@ -82,8 +92,10 @@ function Values({ datasetId, label }: { datasetId: string; label: string }) {
   )
 }
 
-function LabelValues({ datasetId }: { datasetId: string }) {
-  const query = useStatistics(datasetId)
+function LabelValues({ datasetId, userId }: { datasetId: string; userId: string }) {
+  const project = useProject()
+  const [match, setMatch] = useState<ValueMatch>()
+  const query = useStatistics(datasetId, !match)
   const [selected, setSelected] = useState('')
   if (query.isPending) return <Loading />
   if (query.isError) return <Failure error={query.error} retry={query.refetch} />
@@ -92,7 +104,7 @@ function LabelValues({ datasetId }: { datasetId: string }) {
   const label = labels.includes(selected) ? selected : labels[0]
   return (
     <>
-      <div className="flex flex-wrap items-center gap-4">
+      {!match ? <div className="flex flex-wrap items-center gap-4">
         <label className="dataset-select"><span>Label</span>
           <select value={label} onChange={event => setSelected(event.target.value)}>
             {labels.map(name => <option key={name} value={name}>{name}</option>)}
@@ -100,12 +112,17 @@ function LabelValues({ datasetId }: { datasetId: string }) {
           <ChevronDown size={16} />
         </label>
         <p>Repeated values in one sample count as multiple occurrences and one sample.</p>
-      </div>
-      <Values key={label} datasetId={datasetId} label={label} />
+      </div> : <>
+        <Button variant="outline" className="self-start" onClick={() => setMatch(undefined)}>
+          <ArrowLeft />Back to values
+        </Button>
+        <SampleList key={project.role} datasetId={datasetId} userId={userId} match={match} />
+      </>}
+      <Values key={label} datasetId={datasetId} label={label} hidden={!!match} select={value => setMatch({ label, value })} />
     </>
   )
 }
 
-export function UniqueValues() {
-  return <DatasetScope title="Unique values">{id => <LabelValues datasetId={id} />}</DatasetScope>
+export function UniqueValues({ userId }: { userId: string }) {
+  return <DatasetScope title="Unique values">{id => <LabelValues datasetId={id} userId={userId} />}</DatasetScope>
 }

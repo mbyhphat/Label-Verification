@@ -37,9 +37,10 @@ export function memberNameOptions(projectId: string) {
   })
 }
 
-export function useProjectMembers(projectId: string) {
+export function useProjectMembers(projectId: string, enabled = true) {
   return useQuery({
     queryKey: ['members', projectId],
+    enabled,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase.from('project_members').select('user_id,role')
         .eq('project_id', projectId).order('role').order('user_id').abortSignal(signal)
