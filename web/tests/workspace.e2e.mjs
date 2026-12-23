@@ -108,10 +108,13 @@ test('A viewer can page, search and switch labels in unique values', async t => 
   await page.getByRole('combobox', { name: 'Label' }).selectOption('LINE')
   await page.getByRole('cell', { name: 'XX' }).waitFor()
   assert.deepEqual(await page.getByRole('cell').allTextContents(), ['XX', '1', '1'])
+  await page.getByRole('link', { name: 'Datasets' }).click()
+  await page.getByText('1 ready').waitFor()
+  assert.equal(await page.getByRole('button', { name: /Delete dataset/ }).count(), 0)
   assert.deepEqual(errors, [])
 })
 
-test('Import, page through samples, edit, complete, lock and export', async t => {
+test('Import, page through samples, edit, complete, lock, export and delete a dataset', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
   const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
@@ -280,6 +283,26 @@ test('Import, page through samples, edit, complete, lock and export', async t =>
   const json = await readFile(await download.path(), 'utf8')
   assert.match(json, /^\[\n  \{\n    "/)
   assert.deepEqual(JSON.parse(json), samples.slice(0, 3).map(sample => ({ ...sample, privacy_mask: [] })))
+
+  await link('Datasets')
+  const remove = button('Delete dataset training')
+  const cancel = page.waitForEvent('dialog').then(async dialog => {
+    await dialog.dismiss()
+    assert.equal(dialog.type(), 'confirm')
+    assert.match(dialog.message(), /training.*Review team/)
+    assert.match(dialog.message(), /cannot be undone/)
+  })
+  await Promise.all([cancel, remove.click()])
+  assert.ok(!calls.includes('delete_dataset'))
+  await text('2 ready').waitFor()
+  page.once('dialog', dialog => dialog.accept())
+  await remove.click()
+  await text('1 ready').waitFor()
+  assert.equal(calls.filter(key => key === 'delete_dataset').length, 1)
+  assert.equal(await remove.count(), 0)
+  await link('Overview')
+  await text('Top labels').waitFor()
+  assert.deepEqual(await page.getByLabel('Dataset', { exact: true }).locator('option').allTextContents(), ['New dataset'])
   assert.deepEqual(errors, [])
 })
 

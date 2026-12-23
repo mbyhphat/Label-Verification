@@ -470,6 +470,10 @@ export type Database = {
         }
         Returns: Json
       }
+      delete_dataset: {
+        Args: { p_dataset_id: string }
+        Returns: undefined
+      }
       import_sample_batch: {
         Args: {
           p_run_id: string

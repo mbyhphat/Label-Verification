@@ -58,7 +58,11 @@ export async function installApi(page, t) {
       case 'project_members': return rows('select * from project_members where $1::uuid is null or user_id=$1', [param('user_id')])
       case 'project_labels': return rows('select label from project_labels where project_id=$1 order by label', [project])
       case 'datasets':
-        return rows('select id, name, ready_at from datasets where project_id=$1 and ready_at is not null order by ready_at desc', [project])
+        return rows('select id, name, ready_at from datasets where project_id=$1 and ($2 or ready_at is not null) order by ready_at desc nulls last',
+          [project, !param('ready_at')])
+      case 'delete_dataset':
+        await rows('select delete_dataset($1)', [body.p_dataset_id])
+        return null
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
       case 'label_values':
         return rows('select * from label_values($1,$2,$3,$4,$5)', [
