@@ -389,6 +389,33 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      create_assignment: {
+        Args: {
+          p_dataset: string; p_name: string; p_assignee: string
+          p_status?: Database['public']['Enums']['review_status']
+          p_first?: number; p_last?: number; p_count?: number; p_label?: string
+          p_value?: string; p_reviewer?: string; p_include_assigned?: boolean
+        }
+        Returns: string
+      }
+      list_assignments: {
+        Args: { p_project: string }
+        Returns: {
+          id: string; dataset_id: string; dataset: string; name: string
+          assignee: string; created_at: string; total: number; checked: number
+        }[]
+      }
+      list_assignment_samples: {
+        Args: { p_assignment: string; p_checked: boolean; p_cursor: number; p_backward: boolean; p_limit: number }
+        Returns: Database['public']['Functions']['list_samples']['Returns']
+      }
+      complete_assignment_sample: {
+        Args: {
+          p_assignment: string; p_sample_id: string; p_version: number
+          p_token?: string; p_text?: string; p_annotations?: Json
+        }
+        Returns: boolean
+      }
       set_project_member_name: {
         Args: { p_project: string; p_user: string; p_name: string }
         Returns: undefined

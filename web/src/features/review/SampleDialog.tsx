@@ -74,6 +74,7 @@ export function SampleDialog(props: DialogProps) {
   const { sample, userId, labels, onLabel } = props
   const review = 'session' in props ? props : undefined
   const match = review?.session.match
+  const assignment = review?.session.assignment
   const calibration = 'calibration' in props ? props.calibration : undefined
   const admin = isAdmin(useProject().role)
   const [showHistory, setShowHistory] = useState(false)
@@ -92,7 +93,7 @@ export function SampleDialog(props: DialogProps) {
   const [warning, warn] = useState('')
   const draft = history.current
   const dirty = !sameDraft(sample, draft) || (!!preview && !sameDraft(preview, draft))
-  const readOnly = review?.sample.approved_at ? 'Locked by an admin.' : review?.viewer ? 'Viewer access.'
+  const readOnly = review?.sample.approved_at ? 'Locked by an admin.' : review?.viewer ? (assignment ? 'Assignment preview.' : 'Viewer access.')
     : review && !review.sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
   const reviewer = review?.sample.completed_by ?? review?.sample.updated_by
   const disabled = showHistory || !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
@@ -246,7 +247,7 @@ export function SampleDialog(props: DialogProps) {
           </p>
         </div>
         <div className="sample-controls">
-          {match && !showHistory && !preview && <>
+          {(match || assignment) && !showHistory && !preview && <>
             <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing}
               onClick={() => { if (canLeave()) void move(-1) }}><ArrowLeft />Previous</Button>
             <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing || dirty}
@@ -257,7 +258,7 @@ export function SampleDialog(props: DialogProps) {
             onClick={() => { reset(); setShowHistory(!showHistory) }}>
             <HistoryIcon />{showHistory ? 'Back to tags' : 'History'}
           </Button>}
-          {review && admin && !showHistory && <SampleActions sample={review.sample} manage={review.session.manage}
+          {review && admin && !assignment && !showHistory && <SampleActions sample={review.sample} manage={review.session.manage}
             disabled={busy || lock !== 'active' || dirty || !!preview || !!resizing} />}
           <Button variant="ghost" size="icon-lg" aria-label="Close sample" disabled={busy} onClick={requestClose}><X /></Button>
         </div>
@@ -307,7 +308,11 @@ export function SampleDialog(props: DialogProps) {
       </>
       {error && <p role="alert" className="review-alert text-destructive">{error}</p>}
       {(!showHistory || dirty || lock !== 'active') && <footer>
-        {readOnly ? <p className="flex items-center gap-2"><LockKeyhole size={16} />Read only. {readOnly} {notice}</p> : <>
+        {readOnly ? <>
+          <p className="flex items-center gap-2 mr-auto"><LockKeyhole size={16} />Read only. {readOnly} {notice}</p>
+          {assignment && review?.sample.approved_at && !review.viewer &&
+            <Button disabled={busy} onClick={() => complete(draft)}><Check />Confirm &amp; next</Button>}
+        </> : <>
           <p role="status" className="text-sm mr-auto">
             {dirty && <strong>Unsaved changes · </strong>}
             {lock === 'lost' ? 'Session ended.'
@@ -321,8 +326,9 @@ export function SampleDialog(props: DialogProps) {
           </> : !preview && !showHistory && <>
             <Button variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
             <Button onClick={() => complete(draft)} disabled={disabled}
-              title={calibration?.action ?? (match ? 'Complete and open the next matching sample (Enter)' : 'Complete and open the next pending sample (Enter)')}>
-              <Check />{calibration?.action ?? (match ? 'Complete & next' : 'Complete')}
+              title={calibration?.action ?? (assignment ? 'Save and check off this assignment item (Enter)'
+                : match ? 'Complete and open the next matching sample (Enter)' : 'Complete and open the next pending sample (Enter)')}>
+              <Check />{calibration?.action ?? (assignment ? 'Check & next' : match ? 'Complete & next' : 'Complete')}
             </Button>
           </>}
         </>}

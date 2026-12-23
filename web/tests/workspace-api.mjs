@@ -38,6 +38,21 @@ export async function installApi(page, t) {
       }
       case 'user': return current
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
+      case 'list_assignments': return rows('select * from list_assignments($1)', [body.p_project])
+      case 'create_assignment':
+        return scalar('select create_assignment($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [
+          body.p_dataset, body.p_name, body.p_assignee, body.p_status ?? null, body.p_first, body.p_last ?? null,
+          body.p_count ?? null, body.p_label ?? null, body.p_value ?? null, body.p_reviewer ?? null, body.p_include_assigned,
+        ])
+      case 'list_assignment_samples':
+        return rows('select * from list_assignment_samples($1,$2,$3,$4,$5)', [
+          body.p_assignment, body.p_checked, body.p_cursor, body.p_backward, body.p_limit,
+        ])
+      case 'complete_assignment_sample':
+        return scalar('select complete_assignment_sample($1,$2,$3,$4,$5,$6)', [
+          body.p_assignment, body.p_sample_id, body.p_version, body.p_token ?? null,
+          body.p_text ?? null, body.p_annotations ? JSON.stringify(body.p_annotations) : null,
+        ])
       case 'project_member_names':
         return rows('select user_id, display_name from project_member_names where project_id=$1', [project])
       case 'set_project_member_name':

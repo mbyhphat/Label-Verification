@@ -7,6 +7,16 @@ import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type Summ
 
 type SampleRow = Pick<Summary, 'id' | 'approved_at'>
 export type ValueMatch = { label: string; value: string }
+export type AssignmentQueue = { id: string; assignee: string; checked: boolean }
+
+export async function assignmentSamples(queue: AssignmentQueue, cursor: number, limit: number,
+  signal: AbortSignal, backward = false) {
+  const { data, error } = await supabase.rpc('list_assignment_samples', {
+    p_assignment: queue.id, p_checked: queue.checked, p_cursor: cursor, p_limit: limit, p_backward: backward,
+  }).abortSignal(signal)
+  if (error) throw error
+  return data
+}
 
 export async function valueSamples(datasetId: string, match: ValueMatch, cursor: number, limit: number,
   signal: AbortSignal, backward = false) {
@@ -54,7 +64,7 @@ async function open(datasetId: string, viewer: boolean, row?: SampleRow) {
   return parseSample(data, datasetId, false)
 }
 
-export function useReviewSession(datasetId: string, viewer: boolean, match?: ValueMatch) {
+export function useReviewSession(datasetId: string, viewer: boolean, match?: ValueMatch, assignment?: AssignmentQueue) {
   const client = useQueryClient()
   const [sample, setSample] = useState<Sample | null>(null)
   const [busy, setBusy] = useState(false)
@@ -65,7 +75,9 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
   const mounted = useRef(false)
 
   function refresh(saved = false, deferList = false) {
-    void client.invalidateQueries({ queryKey: ['samples', datasetId], refetchType: deferList ? 'none' : 'active' })
+    const refetchType = deferList ? 'none' : 'active'
+    void client.invalidateQueries({ queryKey: ['samples', datasetId], refetchType })
+    if (assignment || saved) void client.invalidateQueries({ queryKey: ['assignments'], refetchType })
     if (saved) void client.invalidateQueries({ queryKey: ['statistics', datasetId] })
   }
 
@@ -157,8 +169,11 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     setBusy(true)
     setError('')
     try {
-      if (match) {
-        const [row] = await valueSamples(datasetId, match, sample.sample_index, 1, AbortSignal.timeout(20000), direction < 0)
+      if (match || assignment) {
+        const signal = AbortSignal.timeout(20000)
+        const [row] = match
+          ? await valueSamples(datasetId, match, sample.sample_index, 1, signal, direction < 0)
+          : await assignmentSamples(assignment!, sample.sample_index, 1, signal, direction < 0)
         if (!mounted.current) return
         if (row) await start(row, completed)
         else {
@@ -243,19 +258,27 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
   }
 
   async function complete(draft: Draft) {
-    if (!sample || !sample.lock_token || busy || lock !== 'active') return
+    if (!sample || viewer || busy || lock !== 'active') return
+    if (!sample.lock_token && !(assignment && sample.approved_at)) return
     setError('')
     setBusy(true)
     const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
-    const result = unchanged
-      ? { error: await release(sample) }
-      : await supabase.rpc('save_sample', saveArgs(sample, draft)).abortSignal(AbortSignal.timeout(20000))
+    let result
+    if (assignment) {
+      const args = sample.lock_token ? saveArgs(sample, draft) : { p_sample_id: sample.id, p_version: sample.version }
+      result = await supabase.rpc('complete_assignment_sample', {
+        p_assignment: assignment.id, ...args,
+      }).abortSignal(AbortSignal.timeout(20000))
+    } else if (unchanged) {
+      result = { error: await release(sample) }
+    } else {
+      result = await supabase.rpc('save_sample', saveArgs(sample, draft)).abortSignal(AbortSignal.timeout(20000))
+    }
     const { error } = result
     if (error || ('data' in result && !result.data)) {
-      if (error && ['lock_required', 'stale_version', 'sample_approved', 'not_allowed'].includes(error.message)) {
-        setLock('lost')
-      } else {
-        setLock('checking')
+      if (sample.lock_token) {
+        const lost = error && ['lock_required', 'stale_version', 'sample_approved', 'not_allowed'].includes(error.message)
+        setLock(lost ? 'lost' : 'checking')
       }
       setError(formatSupabaseError(error))
       setBusy(false)
@@ -266,12 +289,12 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     setSample(null)
     // Refresh the queue once when the reviewer returns.
     refresh(!unchanged, mounted.current)
-    const message = sampleNumber(sample.sample_index) + (unchanged ? ' unchanged.' : ' completed.')
+    const message = sampleNumber(sample.sample_index) + (assignment ? ' checked.' : unchanged ? ' unchanged.' : ' completed.')
     if (mounted.current) {
-      if (match) await move(1, message)
+      if (match || assignment) await move(1, message)
       else await start(undefined, message)
     }
   }
 
-  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match }
+  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match, assignment }
 }

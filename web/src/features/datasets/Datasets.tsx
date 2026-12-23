@@ -27,7 +27,7 @@ export function Datasets() {
         client.removeQueries({ queryKey: [key, id] })
       }
       client.removeQueries({ queryKey: ['history'], type: 'inactive' })
-      await Promise.all(['datasets', 'imports', 'calibration'].map(key => {
+      await Promise.all(['datasets', 'imports', 'calibration', 'assignments'].map(key => {
         const queryKey = [key, project.id]
         client.removeQueries({ queryKey, type: 'inactive' })
         return client.invalidateQueries({ queryKey })
@@ -37,7 +37,7 @@ export function Datasets() {
 
   function confirmDelete(id: string, name: string) {
     if (!window.confirm('Permanently delete “' + name + '” from “' + project.name + '”?\n\n' +
-      'This deletes all samples, annotations, history, import records, stored exports and calibration rounds. ' +
+      'This deletes all samples, annotations, history, assignments, import records, stored exports and calibration rounds. ' +
       'This cannot be undone.')) return
     deletion.mutate(id, { onSuccess: () => {
       if (params.get('dataset') === id) setParams({}, { replace: true })

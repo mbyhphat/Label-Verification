@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, Database,
+  ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, ClipboardList, Database,
   LayoutDashboard, ListFilter, Menu, Plus, X, ScanText, Settings2, UsersRound,
 } from 'lucide-react'
 import { SignOut } from '@/features/auth/SignOut'
@@ -35,7 +35,11 @@ export function WorkspaceLayout({ project, projects, email, userId }: {
   const [menuOpen, setMenuOpen] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
 
-  const groups = [{ name: 'Workspace', links: workspace }]
+  const links = [...workspace]
+  if (project.role !== 'viewer') links.push({
+    path: 'assignments', label: isAdmin(project.role) ? 'Assignments' : 'My assignments', Icon: ClipboardList,
+  })
+  const groups = [{ name: 'Workspace', links }]
   if (isAdmin(project.role)) groups.push({ name: 'Admin', links: admin })
 
   return (

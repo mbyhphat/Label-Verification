@@ -11,39 +11,41 @@ import { useProjectLabels, useProjectMembers } from '@/features/projects/queries
 import { supabase } from '@/lib/supabase/client'
 import { sampleNumber, statuses, type Status } from './model'
 import { SampleDialog } from './SampleDialog'
-import { useReviewSession, valueSamples, type ValueMatch } from './useReviewSession'
+import { assignmentSamples, useReviewSession, valueSamples, type AssignmentQueue, type ValueMatch } from './useReviewSession'
 
 const pageSize = 50
 
-export function SampleList({ datasetId, userId, match }: {
-  datasetId: string; userId: string; match?: ValueMatch
+export function SampleList({ datasetId, userId, match, assignment }: {
+  datasetId: string; userId: string; match?: ValueMatch; assignment?: AssignmentQueue
 }) {
   const project = useProject()
-  const viewer = project.role === 'viewer'
-  const session = useReviewSession(datasetId, viewer, match)
+  const scoped = !!(match || assignment)
+  const viewer = project.role === 'viewer' || !!assignment && (assignment.checked || assignment.assignee !== userId)
+  const session = useReviewSession(datasetId, viewer, match, assignment)
   const labels = useProjectLabels(project.id)
   const [usage, setUsage] = useState(new Map<string, number>())
-  const members = useProjectMembers(project.id, !match)
+  const members = useProjectMembers(project.id, !scoped)
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
   const tools = useRef<HTMLDivElement>(null)
-  const [valuePage, setValuePage] = useState({ after: -1, previous: [] as number[] })
-  const requestedStatus = match ? null : params.get('status')
+  const [page, setPage] = useState({ after: -1, previous: [] as number[] })
+  const requestedStatus = scoped ? null : params.get('status')
   const status = statuses.find(value => value === requestedStatus)
   const raw = Number(params.get('after') ?? -1)
   const urlCursor = Number.isSafeInteger(raw) && raw >= -1 && raw <= 2147483647 ? raw : -1
-  const after = match ? valuePage.after : urlCursor
-  const previous: number[] = match ? valuePage.previous : (after >= 0 && Array.isArray(state?.cursors) ? state.cursors : [])
+  const after = scoped ? page.after : urlCursor
+  const previous: number[] = scoped ? page.previous : (after >= 0 && Array.isArray(state?.cursors) ? state.cursors : [])
   // Keep potentially sensitive search text out of the address bar and browser history.
   const [search, setSearch] = useState('')
   const [input, setInput] = useState('')
   const [label, setLabel] = useState('')
   const [reviewer, setReviewer] = useState('')
   const query = useQuery({
-    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match],
+    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match, assignment],
     staleTime: 0,
     refetchOnWindowFocus: !session.sample,
     queryFn: async ({ signal }) => {
+      if (assignment) return assignmentSamples(assignment, after, pageSize + 1, signal)
       if (match) return valueSamples(datasetId, match, after, pageSize + 1, signal)
       const { data, error } = await supabase.rpc('list_samples', {
         p_dataset_id: datasetId, p_after: after, p_limit: pageSize + 1, p_status: status,
@@ -55,7 +57,7 @@ export function SampleList({ datasetId, userId, match }: {
   })
 
   function go(filter: Status | 'all' | undefined = status, cursor = -1, cursors: number[] = []) {
-    if (match) setValuePage({ after: cursor, previous: cursors })
+    if (scoped) setPage({ after: cursor, previous: cursors })
     else {
       const next = new URLSearchParams({ dataset: datasetId })
       if (filter && filter !== 'all') next.set('status', filter)
@@ -90,9 +92,11 @@ export function SampleList({ datasetId, userId, match }: {
     )
   }
 
-  const filters = match ? (
+  const filters = scoped ? (
     <div className="review-tools justify-between" ref={tools}>
-      <h2 className="min-w-0 wrap-anywhere whitespace-pre-wrap">{match.label} · {match.value}</h2>
+      <h2 className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+        {match ? match.label + ' · ' + match.value : assignment?.checked ? 'Checked samples' : 'Samples to check'}
+      </h2>
       {pagination(true)}
     </div>
   ) : (
@@ -153,15 +157,17 @@ export function SampleList({ datasetId, userId, match }: {
   return (
     <>
       {filters}
-      {(labels.isError || (!match && members.isError)) && <p role="alert">Some filters are unavailable. Refresh the workspace to retry.</p>}
+      {(labels.isError || (!scoped && members.isError)) && <p role="alert">Some filters are unavailable. Refresh the workspace to retry.</p>}
       {!session.sample && session.error && <p role="alert" className="text-destructive">{session.error}</p>}
       {!session.sample && (session.notice || session.busy) &&
         <p role="status">{session.busy ? 'Opening sample…' : session.notice}</p>}
       {query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={query.refetch} />
+        : !query.data.length && assignment ? <p>{after >= 0 ? 'No more samples on this page.'
+          : assignment.checked ? 'No samples checked yet.' : 'No samples left to check.'}</p>
         : !query.data.length ? <Empty title="No samples found">Try a different filter or dataset.</Empty>
         : <section className="sample-list" aria-label="Samples">
           <div className="sample-row column-labels" aria-hidden="true">
-            <span>Sample</span><span>Text preview</span><span>Tags</span><span>Status</span>
+            <span>Sample</span><span>Text preview</span><span>Tags</span><span>{assignment ? 'Dataset status' : 'Status'}</span>
           </div>
           {query.data.slice(0, pageSize).map(row => (
             <button type="button" className="sample-row" key={row.id} disabled={session.busy} onClick={() => session.start(row)}>
