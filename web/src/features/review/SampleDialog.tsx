@@ -111,6 +111,14 @@ export function SampleDialog(props: DialogProps) {
     const element = dialog.current!
     element.showModal()
     element.focus({ preventScroll: true })
+    // Scroll once per sample, without selecting a tag for keyboard editing.
+    const first = element.querySelector('mark[data-match="true"]')
+    if (first) {
+      first.scrollIntoView({ block: 'center' })
+      if (window.matchMedia('(min-width: 761px)').matches) {
+        element.querySelector('li[data-match="true"]')?.scrollIntoView({ block: 'center' })
+      }
+    }
     return () => element.close()
   }, [])
 
@@ -291,7 +299,7 @@ export function SampleDialog(props: DialogProps) {
         {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
         {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
           apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
-          : <AnnotatedText original={sample} draft={draft} userId={userId} showLabels={showLabels} editable={!showHistory && !readOnly && !busy}
+          : <AnnotatedText original={sample} draft={draft} userId={userId} showLabels={showLabels} match={match} editable={!showHistory && !readOnly && !busy}
             historyPanel={review && showHistory ? <SampleHistory sampleId={review.sample.id} userId={userId} /> : null}
             selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
         {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}

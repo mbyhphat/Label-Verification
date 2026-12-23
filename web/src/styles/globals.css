@@ -339,6 +339,13 @@
     line-height: 1.25;
     user-select: none;
   }
+  .review-text mark[data-match=true] {
+    background: var(--ink);
+    color: white;
+    border-color: #ffbd38;
+    box-shadow: 0 0 0 2px #ffbd38;
+  }
+  .review-text mark[data-match=true]::before { color: #ffda80; }
   .review-text mark[data-active=true] { outline: 2px solid hsl(var(--hue) 55% 32%); outline-offset: 1px; }
   .tag-tooltip {
     @apply fixed z-20 grid gap-1 rounded-md px-3 py-2 text-sm shadow-md pointer-events-none;
@@ -375,6 +382,7 @@
   }
   .review-tags li:last-child { border: 0; }
   .review-tags li:hover { background: #f6f8fa; }
+  .review-tags li[data-match=true] { background: #fff7df; box-shadow: inset 4px 0 #ffbd38; }
   .review-tags li[data-active=true] { background: hsl(var(--hue) 65% 94%); box-shadow: inset 3px 0 hsl(var(--hue) 55% 32%); }
   .tag-details { @apply flex flex-col items-start text-left min-w-0; grid-column: 2 / -1; }
   .tag-details strong { @apply text-sm leading-6; color: var(--navy); }

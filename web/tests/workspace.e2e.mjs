@@ -109,10 +109,20 @@ test('A viewer can page, search and switch labels in unique values', async t => 
   await page.getByRole('cell', { name: 'XX' }).waitFor()
   assert.deepEqual(await page.getByRole('cell').allTextContents(), ['XX', '1', '1'])
   await page.getByRole('button', { name: 'XX' }).click()
+  await page.setViewportSize({ width: 360, height: 720 })
   await page.getByText('#00001').click()
   await page.getByText(/Viewer access/).waitFor()
+  const hit = page.locator('mark[data-match=true]')
+  assert.equal(await hit.textContent(), 'XX')
+  assert.ok(await hit.evaluate(el => {
+    const pane = el.closest('.review-body')
+    const rect = el.getBoundingClientRect()
+    const bounds = pane.getBoundingClientRect()
+    return pane.scrollTop > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom
+  }))
   assert.equal(await page.getByRole('button', { name: 'Edit text' }).count(), 0)
   await page.getByRole('button', { name: 'Close sample' }).click()
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('link', { name: 'Datasets' }).click()
   await page.getByText('1 ready').waitFor()
   assert.equal(await page.getByRole('button', { name: /Delete dataset/ }).count(), 0)
@@ -153,6 +163,7 @@ test('Inline labels fit adjacent spans and preserve source offsets when editing'
   const toggle = page.getByLabel('Show labels')
   await toggle.waitFor()
   assert.equal(await article.textContent(), source)
+  assert.equal(await article.locator('[data-match=true]').count(), 0)
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 800 })
     await page.evaluate(() => document.fonts.ready)
@@ -203,7 +214,16 @@ test('Review only the selected label and value across sample pages and edits', a
   const page = await browser.newPage()
   page.setDefaultTimeout(10000)
   const { errors, importAnotherDataset } = await installApi(page, t)
-  await importAnotherDataset([...samples.slice(0, 50),
+  const prefix = 'Valve A Valve B\n' + 'Inspection complete.\n'.repeat(25)
+  const valve = samples[0].privacy_mask[0]
+  const longSample = {
+    ...samples[0], source_text: prefix + 'Valve A and Valve A\n' + 'Next line.\n'.repeat(20),
+    privacy_mask: [
+      { ...valve, label: 'OTHER' }, { ...valve, value: 'Valve B', start: 8, end: 15 },
+      ...[0, 12].map(i => ({ ...valve, start: prefix.length + i, end: prefix.length + i + 7 })),
+    ],
+  }
+  await importAnotherDataset([...samples.slice(0, 49), longSample,
     { ...samples[50], privacy_mask: [{ ...samples[50].privacy_mask[0], label: 'OTHER' }] },
     { ...samples[51], privacy_mask: [] }, samples[52]])
   const button = name => page.getByRole('button', { name, exact: true })
@@ -222,11 +242,29 @@ test('Review only the selected label and value across sample pages and edits', a
   assert.equal(await page.locator('button.sample-row').count(), 1)
   await pages.getByLabel('Previous page').click()
   await text('#00050').click()
+  const matches = page.locator('mark[data-match=true]')
+  await matches.first().waitFor()
+  assert.deepEqual(await matches.allTextContents(), ['Valve A', 'Valve A'])
+  assert.equal(await page.locator('.review-tags li[data-match=true]').count(), 2)
+  assert.ok(await matches.first().evaluate(el => {
+    const pane = el.closest('article')
+    const rect = el.getBoundingClientRect()
+    const bounds = pane.getBoundingClientRect()
+    return pane.scrollTop > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+      getComputedStyle(el).backgroundColor !== getComputedStyle(pane.querySelector('mark')).backgroundColor
+  }))
+  await page.keyboard.press('Delete')
+  assert.equal(await matches.count(), 2)
   await button('Next').click()
   await text('Sample #00053').waitFor()
+  assert.equal(await matches.count(), 1)
   await page.keyboard.press('ArrowLeft')
   await text('Sample #00050').waitFor()
-  await button('Remove tag 1').click()
+  assert.ok(await matches.first().evaluate(el => el.closest('article').scrollTop > 0))
+  await button('Remove tag 3').click()
+  assert.equal(await matches.count(), 1)
+  await button('Remove tag 3').click()
+  assert.equal(await matches.count(), 0)
   await button('Complete & next').click()
   await text('Sample #00053').waitFor()
   await button('Remove tag 1').click()

@@ -6,6 +6,7 @@ import type { SelectionTarget } from './LabelPicker'
 import { ReviewerId } from '../review/ReviewerId'
 import { useProject } from '../projects/useProject'
 import type { Annotation, Draft } from '../review/model'
+import type { ValueMatch } from '../review/useReviewSession'
 
 function color(label: string) {
   let hash = 0
@@ -47,6 +48,7 @@ type Props = {
   userId: string
   editable: boolean
   showLabels: boolean
+  match?: ValueMatch
   historyPanel?: ReactNode
   selected?: string
   resizing?: string
@@ -57,7 +59,7 @@ type Props = {
   warn: (message: string) => void
 }
 
-export function AnnotatedText({ original, draft, userId, editable, showLabels, historyPanel, selected, resizing, select, resize, remove, pick, warn }: Props) {
+export function AnnotatedText({ original, draft, userId, editable, showLabels, match, historyPanel, selected, resizing, select, resize, remove, pick, warn }: Props) {
   const text = useRef<HTMLElement>(null)
   const { names } = useProject()
   const [hover, setHover] = useState<{ id: string; anchor?: DOMRect }>()
@@ -65,6 +67,10 @@ export function AnnotatedText({ original, draft, userId, editable, showLabels, h
   const active = hover?.id ?? selected
   const hovered = hover?.anchor && tags.find(tag => tag.id === hover.id)
   const authorId = hovered && tagAuthor(original, hovered, userId)
+
+  function matches(tag: Annotation) {
+    return match && tag.label === match.label && tag.value === match.value
+  }
 
   function readSelection() {
     const root = text.current
@@ -115,8 +121,8 @@ export function AnnotatedText({ original, draft, userId, editable, showLabels, h
         {tags.map((tag, index) => (
           <Fragment key={tag.id}>
             {draft.text.slice(tags[index - 1]?.end ?? 0, tag.start)}
-            {historyPanel ? <mark style={color(tag.label)} data-label={tag.label} title={tag.label}>{tag.value}</mark>
-              : <mark id={'mark-' + tag.id} style={color(tag.label)} data-label={tag.label} data-active={active === tag.id}
+            {historyPanel ? <mark style={color(tag.label)} data-label={tag.label} data-match={matches(tag)} title={tag.label}>{tag.value}</mark>
+              : <mark id={'mark-' + tag.id} style={color(tag.label)} data-label={tag.label} data-active={active === tag.id} data-match={matches(tag)}
               tabIndex={0} role="button" aria-label={tag.label + ' — ' + tag.value}
               onPointerEnter={event => {
                 if (event.pointerType !== 'touch' && !event.buttons) inspect(tag, event.currentTarget)
@@ -144,7 +150,7 @@ export function AnnotatedText({ original, draft, userId, editable, showLabels, h
           {tags.map((tag, index) => {
             const author = tagAuthor(original, tag, userId)
             return (
-              <li key={tag.id} id={'row-' + tag.id} style={color(tag.label)} data-active={active === tag.id}
+              <li key={tag.id} id={'row-' + tag.id} style={color(tag.label)} data-active={active === tag.id} data-match={matches(tag)}
                 onPointerEnter={() => setHover({ id: tag.id })} onPointerLeave={() => setHover(undefined)}
                 onFocus={() => setHover({ id: tag.id })} onBlur={() => setHover(undefined)}>
                 <button className="tag-details" aria-pressed={selected === tag.id} onClick={() => highlight(tag, 'mark')}>
