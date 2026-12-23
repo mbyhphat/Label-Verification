@@ -141,9 +141,10 @@ test('Inline labels fit adjacent spans and preserve source offsets when editing'
   page.setDefaultTimeout(10000)
   const { errors, importAnotherDataset } = await installApi(page, t)
   const long = 'EQUIPMENT_IDENTIFIER_'.repeat(6)
-  const source = 'The cart moved at −0.75 m/s for 2 s. Sensor readings were 1.5 m/s², 1.7 m/s² and 1.4 m/s².\nABCD 🚀 test'
+  const source = 'The cart moved at −0.75 m/s for 2 s. Sensor readings were 1.5 m/s², 1.7 m/s² and 1.4 m/s².\nABCD 🚀 held at 22 °C test'
   const tags = [['−0.75 m/s', 'VELOCITY'], ['2 s', 'DURATION'], ['1.5 m/s²', 'ACCELERATION'],
-    ['1.7 m/s²', 'ACCELERATION'], ['1.4 m/s²', 'ACCELERATION'], ['A', long], ['B', long], ['C', 'VELOCITY'], ['D', 'DURATION']]
+    ['1.7 m/s²', 'ACCELERATION'], ['1.4 m/s²', 'ACCELERATION'], ['A', long], ['B', long], ['C', 'VELOCITY'], ['D', 'DURATION'],
+    ['22 °C', 'TEMPERATURE']]
   let offset = 0
   const spans = tags.map(([value, label]) => {
     const start = source.indexOf(value, offset)
@@ -191,6 +192,42 @@ test('Inline labels fit adjacent spans and preserve source offsets when editing'
   const picker = page.getByRole('dialog', { name: 'Choose label' })
   await picker.getByRole('option', { name: /DURATION/ }).click()
   assert.equal(await marks.first().getAttribute('data-label'), 'DURATION')
+  const temperatureId = await marks.last().getAttribute('id')
+  async function dragAcrossTag() {
+    const [start, end] = await marks.last().evaluate(mark => {
+      const range = document.createRange()
+      range.setStart(mark.previousSibling, mark.previousSibling.length - 3)
+      range.setEnd(mark.firstChild, 2)
+      const rects = Array.from(range.getClientRects())
+      return [rects[0], rects.at(-1)].map(({ left, right, top, bottom }, i) =>
+        ({ x: i ? right - 1 : left + 1, y: (top + bottom) / 2 }))
+    })
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 10 })
+    await page.mouse.up()
+    await picker.getByText('at 22', { exact: true }).waitFor()
+  }
+  await dragAcrossTag()
+  await page.keyboard.press('Escape')
+  assert.equal(await marks.last().textContent(), '22 °C')
+  await dragAcrossTag()
+  await picker.getByRole('option', { name: /DURATION/ }).click()
+  assert.equal(await marks.last().getAttribute('id'), temperatureId)
+  assert.equal(await marks.last().textContent(), 'at 22')
+  assert.equal(await marks.last().getAttribute('data-label'), 'DURATION')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  assert.equal(await marks.last().textContent(), '22 °C')
+  assert.equal(await marks.last().getAttribute('data-label'), 'TEMPERATURE')
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await article.evaluate(el => {
+    const [first, second] = el.querySelectorAll('mark')
+    window.getSelection().setBaseAndExtent(first.firstChild, 0, second.firstChild, 1)
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+  await page.getByRole('alert').filter({ hasText: 'overlaps multiple tags' }).waitFor()
+  assert.equal(await picker.count(), 0)
+  assert.equal(await marks.count(), tags.length)
   await article.evaluate(el => {
     const node = el.lastChild
     window.getSelection().setBaseAndExtent(node, node.length - 4, node, node.length)
@@ -199,6 +236,13 @@ test('Inline labels fit adjacent spans and preserve source offsets when editing'
   await picker.getByText('test', { exact: true }).waitFor()
   await picker.getByRole('option', { name: /VELOCITY/ }).click()
   assert.equal(await marks.last().textContent(), 'test')
+  assert.equal(await article.textContent(), source)
+  await page.getByRole('button', { name: 'Complete', exact: true }).click()
+  await page.getByText(/No pending samples are available/).waitFor()
+  await page.getByText('#00001', { exact: true }).click()
+  const saved = page.locator('#' + temperatureId)
+  assert.equal(await saved.textContent(), 'at 22')
+  assert.equal(await saved.getAttribute('data-label'), 'DURATION')
   assert.equal(await article.textContent(), source)
   assert.deepEqual(errors, [])
 })

@@ -276,7 +276,7 @@ export function SampleDialog(props: DialogProps) {
           {resizing ? <>
             <span>Choose a new text range for this tag.</span>
             <Button size="sm" variant="outline" onClick={reset}>Cancel reselection</Button>
-          </> : <span className="selection-hint">Select text to add a tag.</span>}
+          </> : <span className="selection-hint">Select text to add or update a tag.</span>}
           <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)" onClick={() => help.current?.showModal()}><Keyboard /></Button>
           <dialog ref={help} className="shortcut-guide" aria-labelledby="shortcuts-title"

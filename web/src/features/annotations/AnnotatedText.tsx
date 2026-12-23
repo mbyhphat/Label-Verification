@@ -84,7 +84,9 @@ export function AnnotatedText({ original, draft, userId, editable, showLabels, m
     prefix.setEnd(range.startContainer, range.startOffset)
     const start = prefix.toString().length
     const end = start + range.toString().length
-    const id = resizing ?? tags.find(tag => tag.start === start && tag.end === end)?.id
+    const overlaps = tags.filter(tag => tag.start < end && tag.end > start)
+    if (overlaps.length > 1) return warn('Selection overlaps multiple tags. Select only one tag to update it.')
+    const id = resizing ?? overlaps[0]?.id
     const error = checkSelection(draft, { start, end }, id)
     if (error) return warn(error)
     pick({ id, start, end, anchor: range.getBoundingClientRect() })
