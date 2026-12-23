@@ -479,6 +479,10 @@ export type Database = {
         }
         Returns: Database['public']['Tables']['import_runs']['Row']
       }
+      label_values: {
+        Args: { p_dataset_id: string; p_label: string; p_search?: string; p_offset?: number; p_limit?: number }
+        Returns: { value: string; occurrences: number; samples: number; total_values: number }[]
+      }
       list_samples: {
         Args: {
           p_dataset_id: string

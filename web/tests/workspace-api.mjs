@@ -60,6 +60,10 @@ export async function installApi(page, t) {
       case 'datasets':
         return rows('select id, name, ready_at from datasets where project_id=$1 and ready_at is not null order by ready_at desc', [project])
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
+      case 'label_values':
+        return rows('select * from label_values($1,$2,$3,$4,$5)', [
+          body.p_dataset_id, body.p_label, body.p_search ?? null, body.p_offset, body.p_limit,
+        ])
       case 'calibration_rounds': return scalar('select calibration_rounds($1)', [body.p_project])
       case 'calibration_items': return scalar('select calibration_items($1)', [body.p_round])
       case 'configure_calibration':
@@ -171,10 +175,11 @@ export async function installApi(page, t) {
       await tx.query("select advance_calibration($1,'submit')", [round])
     })
   }
-  async function existingUser(email) {
+  async function existingUser(email, role) {
     await db.exec('reset role')
-    await rows('insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now())', [email])
+    const account = await first('insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),$1,now()) returning id', [email])
     await db.exec('set role authenticated')
+    if (role) await rows('select set_project_member((select id from projects),$1,$2)', [account.id, role])
   }
   return { calls, errors, importAnotherDataset, addReviewer, submitReviewerAnswer, existingUser }
 }

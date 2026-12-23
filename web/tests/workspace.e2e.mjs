@@ -72,6 +72,45 @@ test('Share one-time links, create a password, restore a session and join with a
   assert.deepEqual(errors, [])
 })
 
+test('A viewer can page, search and switch labels in unique values', async t => {
+  process.env.VITE_SUPABASE_URL = api
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
+  const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  const { errors, existingUser, importAnotherDataset } = await installApi(page, t)
+  await existingUser('viewer@example.org', 'viewer')
+  const values = ['00', ...Array.from({ length: 51 }, (_, i) => String(i).padStart(2, '0')), 'XX']
+  await importAnotherDataset({
+    source_text: values.join(' '), language: 'en',
+    privacy_mask: values.map((value, i) => ({
+      label: value === 'XX' ? 'LINE' : 'EQUIPMENT', value, start: i * 3, end: i * 3 + 2,
+    })),
+  })
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('#email').fill('viewer@example.org')
+  await page.locator('#password').fill('test-password')
+  await page.locator('form button[type=submit]').click()
+  await page.getByRole('link', { name: 'Unique values' }).click()
+  assert.equal(await page.getByRole('link', { name: 'Statistics' }).count(), 0)
+  await page.getByRole('heading', { name: '51 values' }).waitFor()
+  assert.deepEqual(await page.getByRole('row').nth(1).getByRole('cell').allTextContents(), ['00', '2', '1'])
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('cell', { name: '50', exact: true }).waitFor()
+  await page.getByLabel('Search values').fill('00')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByRole('cell', { name: '00', exact: true }).waitFor()
+  assert.deepEqual(await page.getByRole('cell').allTextContents(), ['00', '2', '1'])
+  await page.getByRole('combobox', { name: 'Label' }).selectOption('LINE')
+  await page.getByRole('cell', { name: 'XX' }).waitFor()
+  assert.deepEqual(await page.getByRole('cell').allTextContents(), ['XX', '1', '1'])
+  assert.deepEqual(errors, [])
+})
+
 test('Import, page through samples, edit, complete, lock and export', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'

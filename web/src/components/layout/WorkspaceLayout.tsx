@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, Database,
-  LayoutDashboard, Menu, Plus, X, ScanText, Settings2, UsersRound,
+  LayoutDashboard, ListFilter, Menu, Plus, X, ScanText, Settings2, UsersRound,
 } from 'lucide-react'
 import { SignOut } from '@/features/auth/SignOut'
 import { isAdmin, projectPath, type Project } from '@/features/projects/access'
@@ -15,6 +15,7 @@ const workspace = [
   { path: 'overview', label: 'Overview', Icon: LayoutDashboard },
   { path: 'datasets', label: 'Datasets', Icon: Database },
   { path: 'review', label: 'Review', Icon: ScanText },
+  { path: 'values', label: 'Unique values', Icon: ListFilter },
   { path: 'calibration', label: 'Calibration', Icon: UsersRound },
 ]
 const admin = [

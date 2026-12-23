@@ -15,6 +15,7 @@ import { Activity } from '@/features/projects/Activity'
 import { NewProject } from '@/features/projects/NewProject'
 import { Settings } from '@/features/projects/Settings'
 import { Statistics } from '@/features/statistics/Statistics'
+import { UniqueValues } from '@/features/statistics/UniqueValues'
 import { useProject } from '@/features/projects/useProject'
 
 function AdminOnly() {
@@ -63,6 +64,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
         <Route path="overview" element={<Overview />} />
         <Route path="datasets" element={<Datasets />} />
         <Route path="review" element={<Review userId={userId} />} />
+        <Route path="values" element={<UniqueValues />} />
         <Route path="calibration" element={<Calibration userId={userId} />} />
         <Route element={<AdminOnly />}>
           <Route path="imports" element={<Activity kind="imports" />} />
