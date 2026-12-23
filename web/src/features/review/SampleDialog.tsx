@@ -77,6 +77,7 @@ export function SampleDialog(props: DialogProps) {
   const calibration = 'calibration' in props ? props.calibration : undefined
   const admin = isAdmin(useProject().role)
   const [showHistory, setShowHistory] = useState(false)
+  const [showLabels, setShowLabels] = useState(() => localStorage.getItem('workspace.showLabels') !== 'false')
   const dialog = useRef<HTMLDialogElement>(null)
   const help = useRef<HTMLDialogElement>(null)
   const nextTag = useRef(0)
@@ -222,6 +223,14 @@ export function SampleDialog(props: DialogProps) {
           <div className="flex flex-wrap items-center gap-3">
             <h2 id="sample-title">Sample {sampleNumber(sample.sample_index)}</h2>
             <span className={'status capitalize ' + sample.review_status}>{sample.review_status}</span>
+            {!preview && <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+              <input type="checkbox" className="size-4 accent-link" checked={showLabels}
+                onChange={event => {
+                  setShowLabels(event.target.checked)
+                  localStorage.setItem('workspace.showLabels', String(event.target.checked))
+                }} />
+              Show labels
+            </label>}
           </div>
           <p className="text-sm mt-1">
             {sample.language}
@@ -282,7 +291,7 @@ export function SampleDialog(props: DialogProps) {
         {warning && <p role="alert" className="review-alert text-destructive">{warning}</p>}
         {preview ? <SourceEditor draft={draft} preview={preview} change={setPreview}
           apply={() => update(commit(history, preview))} cancel={() => setPreview(undefined)} />
-          : <AnnotatedText original={sample} draft={draft} userId={userId} editable={!showHistory && !readOnly && !busy}
+          : <AnnotatedText original={sample} draft={draft} userId={userId} showLabels={showLabels} editable={!showHistory && !readOnly && !busy}
             historyPanel={review && showHistory ? <SampleHistory sampleId={review.sample.id} userId={userId} /> : null}
             selected={selected} resizing={resizing} select={select} resize={resize} remove={remove} pick={pick} warn={warn} />}
         {target && <LabelPicker target={target} value={draft.text.slice(target.start, target.end)}

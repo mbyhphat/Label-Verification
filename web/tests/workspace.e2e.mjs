@@ -119,6 +119,79 @@ test('A viewer can page, search and switch labels in unique values', async t => 
   assert.deepEqual(errors, [])
 })
 
+test('Inline labels fit adjacent spans and preserve source offsets when editing', async t => {
+  process.env.VITE_SUPABASE_URL = api
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
+  const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
+  t.after(() => server.close())
+  await server.listen()
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  const { errors, importAnotherDataset } = await installApi(page, t)
+  const long = 'EQUIPMENT_IDENTIFIER_'.repeat(6)
+  const source = 'The cart moved at −0.75 m/s for 2 s. Sensor readings were 1.5 m/s², 1.7 m/s² and 1.4 m/s².\nABCD 🚀 test'
+  const tags = [['−0.75 m/s', 'VELOCITY'], ['2 s', 'DURATION'], ['1.5 m/s²', 'ACCELERATION'],
+    ['1.7 m/s²', 'ACCELERATION'], ['1.4 m/s²', 'ACCELERATION'], ['A', long], ['B', long], ['C', 'VELOCITY'], ['D', 'DURATION']]
+  let offset = 0
+  const spans = tags.map(([value, label]) => {
+    const start = source.indexOf(value, offset)
+    offset = start + value.length
+    return { start, end: offset, label, value }
+  })
+  await importAnotherDataset({ source_text: source, language: 'en', privacy_mask: spans })
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('#email').fill(user.email)
+  await page.locator('#password').fill('test-password')
+  await page.locator('form button[type=submit]').click()
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await page.getByText('#00001').click()
+  const article = page.getByRole('article', { name: 'Sample text' })
+  const marks = article.locator('mark')
+  const rows = page.locator('.review-tags li')
+  const toggle = page.getByLabel('Show labels')
+  await toggle.waitFor()
+  assert.equal(await article.textContent(), source)
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate(() => document.fonts.ready)
+    assert.ok(await article.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await marks.evaluateAll(elements => {
+      const boxes = elements.map(el => el.getBoundingClientRect())
+      return boxes.every((box, i) => boxes.slice(i + 1).every(other =>
+        box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom))
+    }))
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await marks.nth(5).hover()
+  await page.getByRole('tooltip').getByText(long).waitFor()
+  assert.equal(await rows.nth(5).getAttribute('data-active'), 'true')
+  assert.ok(await rows.nth(5).evaluate(el => el.getBoundingClientRect().bottom <= el.closest('section').getBoundingClientRect().bottom + 1))
+  await rows.first().hover()
+  assert.equal(await marks.first().getAttribute('data-active'), 'true')
+  await rows.first().locator('.tag-details').click()
+  assert.equal(await rows.first().locator('.tag-details').getAttribute('aria-pressed'), 'true')
+  await toggle.uncheck()
+  assert.equal(await marks.first().evaluate(el => getComputedStyle(el, '::before').content), 'none')
+  await toggle.check()
+  assert.equal(await marks.first().evaluate(el => getComputedStyle(el, '::before').content), '"VELOCITY"')
+  await marks.first().click()
+  const picker = page.getByRole('dialog', { name: 'Choose label' })
+  await picker.getByRole('option', { name: /DURATION/ }).click()
+  assert.equal(await marks.first().getAttribute('data-label'), 'DURATION')
+  await article.evaluate(el => {
+    const node = el.lastChild
+    window.getSelection().setBaseAndExtent(node, node.length - 4, node, node.length)
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+  await picker.getByText('test', { exact: true }).waitFor()
+  await picker.getByRole('option', { name: /VELOCITY/ }).click()
+  assert.equal(await marks.last().textContent(), 'test')
+  assert.equal(await article.textContent(), source)
+  assert.deepEqual(errors, [])
+})
+
 test('Review only the selected label and value across sample pages and edits', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'

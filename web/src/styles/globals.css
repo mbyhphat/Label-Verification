@@ -315,15 +315,44 @@
     box-decoration-break: clone;
   }
   .review-text mark:not([role=button]) { cursor: text; }
-  .review-text mark[data-number]::after {
-    content: attr(data-number);
-    vertical-align: super;
-    font-size: .7em;
-    font-weight: 600;
-    line-height: 1;
-    margin-inline: 3px;
+  .review-text[data-labels=true] mark {
+    display: inline-block;
+    max-inline-size: calc(100% - 4px);
+    margin: 5px 2px;
+    padding: 3px 4px 1px;
+    border-radius: 3px 3px 0 0;
+    line-height: 1.3;
+    text-align: center;
   }
-  .review-text mark[data-active=true] { outline: 2px solid var(--navy); outline-offset: 2px; }
+  .review-text[data-labels=true] mark::before {
+    content: attr(data-label);
+    display: block;
+    max-inline-size: 15em;
+    margin-inline: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: hsl(var(--hue) 58% 26%);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .03em;
+    line-height: 1.25;
+    user-select: none;
+  }
+  .review-text mark[data-active=true] { outline: 2px solid hsl(var(--hue) 55% 32%); outline-offset: 1px; }
+  .tag-tooltip {
+    @apply fixed z-20 grid gap-1 rounded-md px-3 py-2 text-sm shadow-md pointer-events-none;
+    background: var(--ink);
+    color: white;
+    width: max-content;
+    max-width: min(296px, 100vw - 24px);
+    overflow-wrap: anywhere;
+    animation: show-tag-tooltip 100ms 250ms backwards;
+  }
+  @keyframes show-tag-tooltip { from { opacity: 0; } }
+  .tag-tooltip strong { color: var(--cyan); }
+  .tag-tooltip span { @apply line-clamp-3 whitespace-pre-wrap; }
+  .tag-tooltip small { color: var(--navy-soft); }
   .review-text ::selection, .review-text::selection { color: white; background: var(--navy); }
   .review-tags, .sample-history { @apply border-l; overflow-wrap: anywhere; }
   .review-tags h3, .sample-history h3 {
@@ -346,7 +375,7 @@
   }
   .review-tags li:last-child { border: 0; }
   .review-tags li:hover { background: #f6f8fa; }
-  .review-tags li[data-active=true] { background: hsl(var(--hue) 65% 96%); box-shadow: inset 3px 0 var(--navy); }
+  .review-tags li[data-active=true] { background: hsl(var(--hue) 65% 94%); box-shadow: inset 3px 0 hsl(var(--hue) 55% 32%); }
   .tag-details { @apply flex flex-col items-start text-left min-w-0; grid-column: 2 / -1; }
   .tag-details strong { @apply text-sm leading-6; color: var(--navy); }
   .review-tags li small { @apply text-sm col-start-2 py-1; }

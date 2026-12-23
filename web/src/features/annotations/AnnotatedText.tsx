@@ -1,9 +1,10 @@
-import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Pencil, ScanText, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { checkSelection, editText, tagAuthor, validText } from './editor'
 import type { SelectionTarget } from './LabelPicker'
 import { ReviewerId } from '../review/ReviewerId'
+import { useProject } from '../projects/useProject'
 import type { Annotation, Draft } from '../review/model'
 
 function color(label: string) {
@@ -45,6 +46,7 @@ type Props = {
   draft: Draft
   userId: string
   editable: boolean
+  showLabels: boolean
   historyPanel?: ReactNode
   selected?: string
   resizing?: string
@@ -55,9 +57,14 @@ type Props = {
   warn: (message: string) => void
 }
 
-export function AnnotatedText({ original, draft, userId, editable, historyPanel, selected, resizing, select, resize, remove, pick, warn }: Props) {
+export function AnnotatedText({ original, draft, userId, editable, showLabels, historyPanel, selected, resizing, select, resize, remove, pick, warn }: Props) {
   const text = useRef<HTMLElement>(null)
+  const { names } = useProject()
+  const [hover, setHover] = useState<{ id: string; anchor?: DOMRect }>()
   const tags = [...draft.annotations].sort((a, b) => a.start - b.start)
+  const active = hover?.id ?? selected
+  const hovered = hover?.anchor && tags.find(tag => tag.id === hover.id)
+  const authorId = hovered && tagAuthor(original, hovered, userId)
 
   function readSelection() {
     const root = text.current
@@ -65,7 +72,7 @@ export function AnnotatedText({ original, draft, userId, editable, historyPanel,
     if (!editable || !root || !selection?.rangeCount || selection.isCollapsed) return
     const range = selection.getRangeAt(0)
     if (!root.contains(range.commonAncestorContainer)) return
-    // Only the original text is in the DOM. Tag numbers come from CSS.
+    // Only source text contributes to Range offsets. Labels come from CSS.
     const prefix = range.cloneRange()
     prefix.selectNodeContents(root)
     prefix.setEnd(range.startContainer, range.startOffset)
@@ -82,23 +89,48 @@ export function AnnotatedText({ original, draft, userId, editable, historyPanel,
     document.getElementById(target + '-' + tag.id)?.scrollIntoView({ block: 'nearest' })
   }
 
+  function inspect(tag: Annotation, element: HTMLElement) {
+    setHover({ id: tag.id, anchor: element.getBoundingClientRect() })
+    // On narrow screens the text and tags share one scroll area.
+    if (window.matchMedia('(min-width: 761px)').matches) {
+      document.getElementById('row-' + tag.id)?.scrollIntoView({ block: 'nearest' })
+    }
+  }
+
+  function activate(tag: Annotation, element: HTMLElement) {
+    setHover(undefined)
+    if (resizing) return
+    if (!editable) return highlight(tag, 'row')
+    select(tag.id)
+    pick({ ...tag, anchor: element.getBoundingClientRect() })
+  }
+
   return (
-    <div className="review-body">
-      <article ref={text} className="review-text" aria-label="Sample text" tabIndex={0}
+    <div className="review-body" onScroll={() => setHover(undefined)}>
+      <article ref={text} className="review-text" data-labels={showLabels} aria-label="Sample text" tabIndex={0}
+        onPointerDown={() => setHover(undefined)} onScroll={() => setHover(undefined)}
         onMouseUp={readSelection} onKeyUp={event => {
           if (event.key === 'Shift') readSelection()
         }} onTouchEnd={() => window.setTimeout(readSelection, 0)}>
         {tags.map((tag, index) => (
           <Fragment key={tag.id}>
             {draft.text.slice(tags[index - 1]?.end ?? 0, tag.start)}
-            {historyPanel ? <mark style={color(tag.label)} title={tag.label}>{tag.value}</mark>
-              : <mark id={'mark-' + tag.id} style={color(tag.label)} data-number={index + 1} data-active={selected === tag.id}
-              title={tag.label} tabIndex={0} role="button" aria-label={tag.label + ' — ' + tag.value}
-              onClick={() => { if (window.getSelection()?.isCollapsed) highlight(tag, 'row') }}
+            {historyPanel ? <mark style={color(tag.label)} data-label={tag.label} title={tag.label}>{tag.value}</mark>
+              : <mark id={'mark-' + tag.id} style={color(tag.label)} data-label={tag.label} data-active={active === tag.id}
+              tabIndex={0} role="button" aria-label={tag.label + ' — ' + tag.value}
+              onPointerEnter={event => {
+                if (event.pointerType !== 'touch' && !event.buttons) inspect(tag, event.currentTarget)
+              }}
+              onPointerLeave={() => setHover(undefined)}
+              onFocus={event => {
+                if (event.currentTarget.matches(':focus-visible')) inspect(tag, event.currentTarget)
+              }}
+              onBlur={() => setHover(undefined)}
+              onClick={event => { if (window.getSelection()?.isCollapsed) activate(tag, event.currentTarget) }}
               onKeyDown={event => {
                 if (['Enter', ' '].includes(event.key) && !event.ctrlKey && !event.metaKey) {
                   event.preventDefault()
-                  highlight(tag, 'row')
+                  activate(tag, event.currentTarget)
                 }
               }}>{tag.value}</mark>}
           </Fragment>
@@ -112,7 +144,9 @@ export function AnnotatedText({ original, draft, userId, editable, historyPanel,
           {tags.map((tag, index) => {
             const author = tagAuthor(original, tag, userId)
             return (
-              <li key={tag.id} id={'row-' + tag.id} style={color(tag.label)} data-active={selected === tag.id}>
+              <li key={tag.id} id={'row-' + tag.id} style={color(tag.label)} data-active={active === tag.id}
+                onPointerEnter={() => setHover({ id: tag.id })} onPointerLeave={() => setHover(undefined)}
+                onFocus={() => setHover({ id: tag.id })} onBlur={() => setHover(undefined)}>
                 <button className="tag-details" aria-pressed={selected === tag.id} onClick={() => highlight(tag, 'mark')}>
                   <strong>{tag.label}</strong>
                   <span className="whitespace-pre-wrap">{tag.value}</span>
@@ -133,6 +167,16 @@ export function AnnotatedText({ original, draft, userId, editable, historyPanel,
           })}
         </ol>
       </section>}
+      {hovered && hover?.anchor && <div key={hovered.id} role="tooltip" className="tag-tooltip" style={{
+        left: Math.max(12, Math.min(hover.anchor.left, window.innerWidth - 308)),
+        ...(hover.anchor.top > window.innerHeight / 2
+          ? { bottom: window.innerHeight - hover.anchor.top + 8 }
+          : { top: hover.anchor.bottom + 8 }),
+      }}>
+        <strong>{hovered.label}</strong>
+        <span>{hovered.value}</span>
+        <small>{authorId ? 'Tagged by ' + (names.get(authorId) ?? (authorId === userId ? 'you' : authorId.slice(0, 8))) : 'Default'}</small>
+      </div>}
     </div>
   )
 }
