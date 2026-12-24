@@ -449,6 +449,13 @@ export type Database = {
         }
         Returns: string
       }
+      create_calibration_rounds_by_id: {
+        Args: {
+          p_dataset: string; p_name: string; p_instructions: string
+          p_sample_ids: string[]; p_members: string[]; p_start: boolean
+        }
+        Returns: undefined
+      }
       calibration_rounds: { Args: { p_project: string }; Returns: Json }
       calibration_items: { Args: { p_round: string }; Returns: Json }
       advance_calibration: { Args: { p_round: string; p_action: string }; Returns: undefined }

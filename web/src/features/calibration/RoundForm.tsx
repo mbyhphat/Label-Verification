@@ -36,7 +36,10 @@ export function RoundForm({ round, dataset, userId, open }: {
     gcTime: 0,
   })
   const matches = lookup.data
-  const incomplete = mode === 'ids' && (!matches?.rows.length || matches.missing.length > 0 || matches.duplicates > 0)
+  const batch = mode === 'batch'
+  const byId = mode === 'ids' || batch
+  const incomplete = byId && (!matches?.rows.length || matches.missing.length > 0 || matches.duplicates > 0
+    || (batch && matches.rows.length !== 300))
   const [selected, select] = useState(round?.participants)
   const [filter, setFilter] = useState(round?.labels ?? [])
   const eligible = (members.data ?? []).filter(m => m.role !== 'viewer')
@@ -45,15 +48,26 @@ export function RoundForm({ round, dataset, userId, open }: {
     mutationFn: async ({ form, start }: { form: FormData; start: boolean }) => {
       const field = (name: string) => String(form.get(name) ?? '').trim()
       if (incomplete || field('dataset') !== datasetId) throw new Error('Check the selected dataset and sample IDs.')
+      if (!field('name')) throw new Error('Enter a round name.')
+      const settings = {
+        p_dataset: field('dataset'), p_name: field('name'), p_instructions: field('instructions'),
+        p_members: participants, p_start: start,
+      }
+      if (batch) {
+        // The ID map retains file order. The matched rows are sorted by dataset index.
+        const { error } = await supabase.rpc('create_calibration_rounds_by_id', {
+          ...settings, p_sample_ids: [...matches!.versions.keys()],
+        })
+        if (error) throw error
+        return
+      }
       const indices = mode === 'ids' ? matches!.rows.map(row => row.sample_index)
         : mode === 'manual' ? field('samples').split(/[\s,]+/).map(n => Number(n.replace(/^#/, '')) - 1) : []
       if (indices.some(i => !Number.isSafeInteger(i) || i < 0 || i > 2147483647) || new Set(indices).size !== indices.length)
         throw new Error('Enter distinct sample numbers starting at 1.')
-      if (!field('name')) throw new Error('Enter a round name.')
       const { data, error } = await supabase.rpc('configure_calibration', {
-        p_dataset: field('dataset'), p_name: field('name'), p_instructions: field('instructions'),
+        ...settings, p_round: round?.id,
         p_size: indices.length || Number(field('size')), p_indices: indices, p_labels: mode === 'labels' ? filter : [],
-        p_members: participants, p_start: start, p_round: round?.id,
       })
       if (error) throw error
       return start ? data : undefined
@@ -76,7 +90,7 @@ export function RoundForm({ round, dataset, userId, open }: {
   return <form className="max-w-3xl space-y-6" onSubmit={submit}>
     <h2>{round ? 'Edit draft' : 'New round'}</h2>
     <label className="grid gap-2">Round name
-      <Input required maxLength={160} name="name" defaultValue={round?.name} placeholder="Initial calibration" />
+      <Input required maxLength={batch ? 150 : 160} name="name" defaultValue={round?.name} placeholder="Initial calibration" />
     </label>
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="grid gap-2 min-w-0">Dataset
@@ -89,6 +103,7 @@ export function RoundForm({ round, dataset, userId, open }: {
           <option value="random">Random</option><option value="labels">Random by label</option>
           <option value="manual">Manual selection</option>
           <option value="ids">Sample IDs</option>
+          {!round && <option value="batch">3 rounds × 100 samples by ID</option>}
         </select>
       </label>
     </div>
@@ -100,7 +115,9 @@ export function RoundForm({ round, dataset, userId, open }: {
         </label>)}
       </div>
     </fieldset>}
-    {mode === 'ids' ? <div className="grid gap-2">
+    {byId ? <div className="grid gap-2">
+      {batch && <p>Upload 300 distinct IDs in order. Entries 1–100 go to Round 1, 101–200 to Round 2
+        and 201–300 to Round 3. All three use the same participants and instructions.</p>}
       <label className="grid gap-2">Sample ID file
         <Input type="file" accept=".json,.jsonl,.csv" required disabled={save.isPending}
           onChange={event => {
@@ -114,6 +131,8 @@ export function RoundForm({ round, dataset, userId, open }: {
       {lookup.isError && <p role="alert" className="text-destructive">{formatSupabaseError(lookup.error)}</p>}
       {matches && <>
         <p role="status">{matches.rows.length} of {matches.versions.size} unique IDs matched</p>
+        {batch && matches.versions.size !== 300 &&
+          <p role="alert" className="text-destructive">Choose exactly 300 unique IDs for three rounds.</p>}
         {!!matches.duplicates && <p role="alert" className="text-destructive">Remove duplicate IDs before saving this round.</p>}
         {!!matches.missing.length && <details className="text-destructive">
           <summary className="cursor-pointer">Some IDs are missing. Check the dataset or file.</summary>
@@ -144,8 +163,8 @@ export function RoundForm({ round, dataset, userId, open }: {
     {save.error && <p role="alert" className="text-destructive">{formatSupabaseError(save.error)}</p>}
     <div className="flex gap-2 flex-wrap">
       <Button variant="outline" type="button" disabled={save.isPending} onClick={() => open()}>Cancel</Button>
-      <Button variant="outline" type="submit" value="draft" disabled={disabled}>Save draft</Button>
-      <Button type="submit" value="start" disabled={disabled}>Start round</Button>
+      <Button variant="outline" type="submit" value="draft" disabled={disabled}>{batch ? 'Save 3 drafts' : 'Save draft'}</Button>
+      <Button type="submit" value="start" disabled={disabled}>{batch ? 'Start 3 rounds' : 'Start round'}</Button>
     </div>
   </form>
 }
