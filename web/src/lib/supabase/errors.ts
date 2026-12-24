@@ -11,6 +11,7 @@ const hints: Record<string, string> = {
   invitation_unavailable: 'This invitation has expired, was canceled or belongs to another account. Ask for a new invitation if needed.',
   not_allowed: 'Your account does not have access to this project.',
   dataset_name_taken: 'This dataset name is already in use. Choose a different name.',
+  invalid_dataset_name: 'Enter a dataset name.',
   source_changed: 'The file changed. Choose the original file to resume.',
   '23503': 'The selected record was not found. Check the ID and try again.',
   sample_busy: 'Another session has this sample open. Try again after it is released.',

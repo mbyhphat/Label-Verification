@@ -95,6 +95,9 @@ test('A viewer can page, search and switch labels in unique values', async t => 
   await page.locator('#email').fill('viewer@example.org')
   await page.locator('#password').fill('test-password')
   await page.locator('form button[type=submit]').click()
+  await page.getByRole('link', { name: 'Datasets', exact: true }).click()
+  await page.getByText('New dataset', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /^Rename dataset/ }).count(), 0)
   await page.getByRole('link', { name: 'Unique values' }).click()
   assert.equal(await page.getByRole('link', { name: 'Statistics' }).count(), 0)
   await page.getByRole('heading', { name: '51 values' }).waitFor()
@@ -319,7 +322,7 @@ test('Review only the selected label and value across sample pages and edits', a
   assert.deepEqual(errors, [])
 })
 
-test('Import, page through samples, edit, complete, lock, export and delete a dataset', async t => {
+test('Import, page through samples, edit, complete, lock, export, rename and delete a dataset', async t => {
   process.env.VITE_SUPABASE_URL = api
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test'
   const server = await createServer({ envDir: false, server: { host: '127.0.0.1', hmr: false } })
@@ -499,7 +502,25 @@ test('Import, page through samples, edit, complete, lock, export and delete a da
   assert.deepEqual(JSON.parse(await readFile(await again.path(), 'utf8')), exported)
 
   await link('Datasets')
-  const remove = button('Delete dataset training')
+  const rename = button('Rename dataset training')
+  const name = page.getByLabel('Dataset name', { exact: true })
+  await rename.click()
+  assert.equal(await name.inputValue(), 'training')
+  assert.ok(await button('Save name').isDisabled())
+  await name.fill('   ')
+  assert.ok(await button('Save name').isDisabled())
+  await name.press('Escape')
+  assert.ok(!calls.includes('rename_dataset'))
+  await rename.click()
+  await name.fill('  training v2  ')
+  await name.press('Enter')
+  await button('Rename dataset training v2').waitFor()
+  assert.equal(calls.filter(key => key === 'rename_dataset').length, 1)
+  await link('Overview')
+  await page.getByRole('option', { name: 'training v2' }).waitFor({ state: 'attached' })
+  assert.equal(await page.getByLabel('Dataset', { exact: true }).locator('option:checked').innerText(), 'training v2')
+  await link('Datasets')
+  const remove = button('Delete dataset training v2')
   const cancel = page.waitForEvent('dialog').then(async dialog => {
     await dialog.dismiss()
     assert.equal(dialog.type(), 'confirm')

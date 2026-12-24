@@ -79,6 +79,9 @@ export async function installApi(page, t) {
       case 'delete_dataset':
         await rows('select delete_dataset($1)', [body.p_dataset_id])
         return null
+      case 'rename_dataset':
+        await rows('select rename_dataset($1,$2)', [body.p_dataset_id, body.p_name])
+        return null
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
       case 'label_values':
         return rows('select * from label_values($1,$2,$3,$4,$5)', [

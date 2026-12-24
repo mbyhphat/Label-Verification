@@ -583,6 +583,10 @@ export type Database = {
           version: number
         }[]
       }
+      rename_dataset: {
+        Args: { p_dataset_id: string; p_name: string }
+        Returns: undefined
+      }
       release_sample_lock: {
         Args: {
           p_sample_id: string
