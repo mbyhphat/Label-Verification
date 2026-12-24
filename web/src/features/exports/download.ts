@@ -39,8 +39,13 @@ export async function trainingData(batch: Batch, signal: AbortSignal, progress: 
       progress(downloaded, total)
       return page.data
     })
-  // Enforce the same schema on both sides of the training pipeline.
-  return checkTrainingRows(rows.map(row => row.payload)).rows
+  const training = checkTrainingRows(rows.map(row => row.payload)).rows
+  return rows.map(({ sample_id, sample_index, version }, i) => {
+    if (!sample_id || !Number.isSafeInteger(version) || version < 1) {
+      throw new Error('Missing export IDs or versions. Check the workspace migrations.')
+    }
+    return { sample_id, sample_index, version, ...training[i] }
+  })
 }
 
 export async function auditData(dataset: string, signal: AbortSignal, progress: Progress) {

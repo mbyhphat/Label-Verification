@@ -395,6 +395,7 @@ export type Database = {
           p_status?: Database['public']['Enums']['review_status']
           p_first?: number; p_last?: number; p_count?: number; p_label?: string
           p_value?: string; p_reviewer?: string; p_include_assigned?: boolean
+          p_sample_ids?: string[]
         }
         Returns: string
       }
@@ -539,6 +540,10 @@ export type Database = {
           locked_until: string | null
         }[]
       }
+      list_id_samples: {
+        Args: { p_dataset_id: string; p_ids: string[] }
+        Returns: Database['public']['Functions']['list_samples']['Returns']
+      }
       list_value_samples: {
         Args: {
           p_dataset_id: string; p_label: string; p_value: string
@@ -574,6 +579,8 @@ export type Database = {
         Returns: {
           sample_index: number
           payload: Json
+          sample_id: string
+          version: number
         }[]
       }
       release_sample_lock: {

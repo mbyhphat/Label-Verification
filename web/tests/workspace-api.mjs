@@ -40,9 +40,10 @@ export async function installApi(page, t) {
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
       case 'list_assignments': return rows('select * from list_assignments($1)', [body.p_project])
       case 'create_assignment':
-        return scalar('select create_assignment($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [
+        return scalar('select create_assignment($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [
           body.p_dataset, body.p_name, body.p_assignee, body.p_status ?? null, body.p_first, body.p_last ?? null,
           body.p_count ?? null, body.p_label ?? null, body.p_value ?? null, body.p_reviewer ?? null, body.p_include_assigned,
+          body.p_sample_ids ?? null,
         ])
       case 'list_assignment_samples':
         return rows('select * from list_assignment_samples($1,$2,$3,$4,$5)', [
@@ -119,6 +120,8 @@ export async function installApi(page, t) {
         return rows('select * from list_value_samples($1,$2,$3,$4,$5,$6)', [
           body.p_dataset_id, body.p_label, body.p_value, body.p_cursor, body.p_backward, body.p_limit,
         ])
+      case 'list_id_samples':
+        return rows('select * from list_id_samples($1,$2)', [body.p_dataset_id, body.p_ids])
       case 'list_samples':
         return rows('select * from list_samples($1,$2,$3,$4,$5,$6,$7)', [
           body.p_dataset_id, body.p_status ?? null, body.p_label ?? null, body.p_search ?? null,

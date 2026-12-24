@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import { sameDraft } from '../annotations/editor'
+import { idSamples, type IdQueue } from './id-queue'
 import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type Summary } from './model'
 
 type SampleRow = Pick<Summary, 'id' | 'approved_at'>
@@ -64,7 +65,7 @@ async function open(datasetId: string, viewer: boolean, row?: SampleRow) {
   return parseSample(data, datasetId, false)
 }
 
-export function useReviewSession(datasetId: string, viewer: boolean, match?: ValueMatch, assignment?: AssignmentQueue) {
+export function useReviewSession(datasetId: string, viewer: boolean, match?: ValueMatch, assignment?: AssignmentQueue, ids?: IdQueue) {
   const client = useQueryClient()
   const [sample, setSample] = useState<Sample | null>(null)
   const [busy, setBusy] = useState(false)
@@ -169,10 +170,10 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     setBusy(true)
     setError('')
     try {
-      if (match || assignment) {
+      if (match || assignment || ids) {
         const signal = AbortSignal.timeout(20000)
-        const [row] = match
-          ? await valueSamples(datasetId, match, sample.sample_index, 1, signal, direction < 0)
+        const [row] = ids ? await idSamples(datasetId, ids, sample.sample_index, 1, signal, direction < 0)
+          : match ? await valueSamples(datasetId, match, sample.sample_index, 1, signal, direction < 0)
           : await assignmentSamples(assignment!, sample.sample_index, 1, signal, direction < 0)
         if (!mounted.current) return
         if (row) await start(row, completed)
@@ -291,10 +292,10 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     refresh(!unchanged, mounted.current)
     const message = sampleNumber(sample.sample_index) + (assignment ? ' checked.' : unchanged ? ' unchanged.' : ' completed.')
     if (mounted.current) {
-      if (match || assignment) await move(1, message)
+      if (match || assignment || ids) await move(1, message)
       else await start(undefined, message)
     }
   }
 
-  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match, assignment }
+  return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match, assignment, ids }
 }

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronsLeft, FilterX, LockKeyhole, Search, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronsLeft, FileUp, FilterX, LockKeyhole, Search, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
@@ -11,17 +11,20 @@ import { useProjectLabels, useProjectMembers } from '@/features/projects/queries
 import { supabase } from '@/lib/supabase/client'
 import { sampleNumber, statuses, type Status } from './model'
 import { SampleDialog } from './SampleDialog'
+import { ReviewByIds } from './ReviewByIds'
+import { idSamples, versionChanged, type IdQueue } from './id-queue'
 import { assignmentSamples, useReviewSession, valueSamples, type AssignmentQueue, type ValueMatch } from './useReviewSession'
 
 const pageSize = 50
 
-export function SampleList({ datasetId, userId, match, assignment }: {
+export function SampleList({ datasetId, userId, match, assignment, ids, selectIds }: {
   datasetId: string; userId: string; match?: ValueMatch; assignment?: AssignmentQueue
+  ids?: IdQueue; selectIds?: () => void
 }) {
   const project = useProject()
-  const scoped = !!(match || assignment)
+  const scoped = !!(match || assignment || ids)
   const viewer = project.role === 'viewer' || !!assignment && (assignment.checked || assignment.assignee !== userId)
-  const session = useReviewSession(datasetId, viewer, match, assignment)
+  const session = useReviewSession(datasetId, viewer, match, assignment, ids)
   const labels = useProjectLabels(project.id)
   const [usage, setUsage] = useState(new Map<string, number>())
   const members = useProjectMembers(project.id, !scoped)
@@ -41,10 +44,11 @@ export function SampleList({ datasetId, userId, match, assignment }: {
   const [label, setLabel] = useState('')
   const [reviewer, setReviewer] = useState('')
   const query = useQuery({
-    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match, assignment],
+    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match, assignment, ids?.key],
     staleTime: 0,
     refetchOnWindowFocus: !session.sample,
     queryFn: async ({ signal }) => {
+      if (ids) return idSamples(datasetId, ids, after, pageSize + 1, signal)
       if (assignment) return assignmentSamples(assignment, after, pageSize + 1, signal)
       if (match) return valueSamples(datasetId, match, after, pageSize + 1, signal)
       const { data, error } = await supabase.rpc('list_samples', {
@@ -95,19 +99,20 @@ export function SampleList({ datasetId, userId, match, assignment }: {
   const filters = scoped ? (
     <div className="review-tools justify-between" ref={tools}>
       <h2 className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-        {match ? match.label + ' · ' + match.value : assignment?.checked ? 'Checked samples' : 'Samples to check'}
+        {ids ? 'Matched samples' : match ? match.label + ' · ' + match.value : assignment?.checked ? 'Checked samples' : 'Samples to check'}
       </h2>
       {pagination(true)}
     </div>
   ) : (
     <>
-      <div className="review-tools" ref={tools}>
+      <div className="review-tools flex-wrap" ref={tools}>
         <div className="segmented" role="group" aria-label="Filter by status">
           {(['all', ...statuses] as const).map(value => (
             <button type="button" key={value} className="capitalize" aria-pressed={value === (status ?? 'all')}
               onClick={() => go(value)}>{value}</button>
           ))}
         </div>
+        {selectIds && <Button variant="outline" disabled={session.busy} onClick={selectIds}><FileUp />Review by IDs</Button>}
         {!viewer && <Button disabled={session.busy} onClick={() => session.start()}
           title="Open the next available pending sample in this dataset, regardless of filters">
           Next pending <ArrowRight />
@@ -172,7 +177,10 @@ export function SampleList({ datasetId, userId, match, assignment }: {
           {query.data.slice(0, pageSize).map(row => (
             <button type="button" className="sample-row" key={row.id} disabled={session.busy} onClick={() => session.start(row)}>
               <code className="text-muted-foreground">{sampleNumber(row.sample_index)}</code>
-              <span className="preview" title={row.preview}>{row.preview}</span>
+              <span className="preview" title={row.preview}>
+                {versionChanged(ids?.versions, row) && <strong className="text-destructive">Version changed · </strong>}
+                {row.preview}
+              </span>
               <small>
                 {row.tag_count.toLocaleString('en-US')}
                 <span className="tag-unit"> {row.tag_count === 1 ? 'tag' : 'tags'}</span>
@@ -195,7 +203,15 @@ export function SampleList({ datasetId, userId, match, assignment }: {
   )
 }
 
+function DatasetReview({ datasetId, userId }: { datasetId: string; userId: string }) {
+  const [byIds, setByIds] = useState(false)
+  if (!byIds) return <SampleList datasetId={datasetId} userId={userId} selectIds={() => setByIds(true)} />
+  return <ReviewByIds datasetId={datasetId} close={() => setByIds(false)}>
+    {ids => <SampleList datasetId={datasetId} userId={userId} ids={ids} />}
+  </ReviewByIds>
+}
+
 export function Review({ userId }: { userId: string }) {
   const project = useProject()
-  return <DatasetScope title="Review">{id => <SampleList key={project.role} datasetId={id} userId={userId} />}</DatasetScope>
+  return <DatasetScope title="Review">{id => <DatasetReview key={project.role} datasetId={id} userId={userId} />}</DatasetScope>
 }

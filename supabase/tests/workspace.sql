@@ -62,11 +62,15 @@ begin
   exception when raise_exception then assert sqlerrm = 'dataset_name_taken'; end;
   batch := public.create_export_batch(dataset,'all');
   assert batch.sample_count = 2;
+  select sample_id into sample from public.read_export_page(batch.id) where sample_index = 0;
+  assert (select id = sample from public.samples where dataset_id = dataset and sample_index = 0);
+  assert not has_function_privilege('anon','public.list_id_samples(uuid,uuid[])','EXECUTE');
   assert (select jsonb_agg(payload order by sample_index) from public.read_export_page(batch.id)) = rows_1 || rows_2;
 
   perform set_config('request.jwt.claim.sub', outsider::text, true);
   assert not exists(select id from public.samples where dataset_id = dataset);
   assert not exists(select id from public.audit_events where dataset_id = dataset);
+  assert not exists(select from public.list_id_samples(dataset, array[sample]));
   assert not exists(select from public.read_export_page(batch.id));
   assert public.dataset_statistics(dataset) is null;
   begin
@@ -76,6 +80,9 @@ begin
 
   perform set_config('request.jwt.claim.sub', alice::text, true);
   assert (select count(*) from public.list_samples(dataset)) = 2;
+  assert (select count(*) from public.list_id_samples(dataset, array[sample, sample, gen_random_uuid()])) = 1;
+  assert not exists(select from public.list_id_samples(gen_random_uuid(), array[sample]));
+  assert not exists(select from public.list_id_samples(dataset, '{}'::uuid[]));
   assert (select count(*) from public.list_samples(dataset, 'pending', 'NAME')) = 1;
   assert not exists(select from public.read_export_page(batch.id));
   assert not has_column_privilege('authenticated', 'public.samples', 'lock_token', 'SELECT');
@@ -145,6 +152,8 @@ begin
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   assert (select payload from public.read_export_page(batch.id,-1,1)) = rows_1 -> 0;
+  assert (select sample_id = sample and version = 1 from public.read_export_page(batch.id,-1,1));
+  assert (select version = 4 from public.list_id_samples(dataset, array[sample]));
   perform public.manage_sample(sample, 4, 'approve');
   stats := public.dataset_statistics(dataset);
   assert stats ->> 'completed' = '1' and stats ->> 'approved' = '1' and stats ->> 'pending' = '1';
@@ -163,6 +172,8 @@ begin
   perform public.manage_sample(sample, 6, 'delete');
   assert (select count(*) from public.list_samples(dataset)) = 1;
   assert (select count(*) from public.read_export_page(batch.id)) = 1;
+  assert (select sample_id = sample and version = 5 from public.read_export_page(batch.id));
+  assert not exists(select from public.list_id_samples(dataset, array[sample]));
   assert (public.import_sample_batch(run.id, sha, 0, rows_1)).next_index = 2;
   reset role;
 end;

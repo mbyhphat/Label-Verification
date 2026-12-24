@@ -109,6 +109,19 @@ begin
   perform set_config('request.jwt.claim.sub',member::text,true);
   assert (select checked=0 from public.list_assignments(project) where name='Cross-check');
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  select id into sid from public.samples where dataset_id=run.dataset_id and sample_index=0;
+  begin
+    perform public.create_assignment(run.dataset_id,'Incomplete fold',owner_id,
+      p_sample_ids=>array[sid,gen_random_uuid()]);
+    raise exception 'accepted partial list';
+  exception when raise_exception then assert sqlerrm like 'Some samples%'; end;
+  assert not exists(select from public.list_assignments(project) where name='Incomplete fold');
+  aid := public.create_assignment(run.dataset_id,'By ID',owner_id,p_sample_ids=>array[sid]);
+  assert (select id=sid from public.list_assignment_samples(aid,false,-1,false,10));
+  begin
+    perform public.create_assignment(run.dataset_id,'Conflict',owner_id,p_sample_ids=>array[sid]);
+    raise exception 'assigned twice';
+  exception when raise_exception then assert sqlerrm like 'Some samples%'; end;
   perform public.delete_dataset(run.dataset_id);
   reset role;
   assert not exists(select from private.assignments where dataset_id=run.dataset_id);

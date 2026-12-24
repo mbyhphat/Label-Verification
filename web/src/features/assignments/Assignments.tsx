@@ -7,6 +7,7 @@ import { PageHeading } from '@/components/layout/PageHeading'
 import { Button } from '@/components/ui/button'
 import { supabase } from '@/lib/supabase/client'
 import { isAdmin } from '../projects/access'
+import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { SampleList } from '../review/Review'
 import { formatCount } from '../statistics/model'
@@ -30,16 +31,7 @@ export function Assignments({ userId }: { userId: string }) {
     staleTime: 0,
     refetchInterval: id ? false : 30000,
   })
-  const team = useQuery({
-    queryKey: ['assignment-members', project.id],
-    enabled: admin,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc('list_project_members', { p_project: project.id }).abortSignal(signal)
-      if (error) throw error
-      return data
-    },
-    staleTime: 0,
-  })
+  const team = useAssignmentMembers(project.id, admin)
   function open(next?: string, showChecked = false) {
     const search = new URLSearchParams(params)
     if (next) search.set('assignment', next)

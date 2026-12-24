@@ -50,6 +50,19 @@ export function useProjectMembers(projectId: string, enabled = true) {
   })
 }
 
+export function useAssignmentMembers(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['assignment-members', projectId],
+    enabled,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.rpc('list_project_members', { p_project: projectId }).abortSignal(signal)
+      if (error) throw error
+      return data
+    },
+    staleTime: 0,
+  })
+}
+
 export function useProjectLabels(projectId: string) {
   return useQuery({
     queryKey: ['labels', projectId],
