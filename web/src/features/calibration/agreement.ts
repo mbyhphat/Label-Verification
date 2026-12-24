@@ -11,6 +11,7 @@ export type Round = {
   indices: number[]
   labels: string[]
   participants: string[]
+  blind: boolean
   submitted: string[]
   progress: Record<string, number> | null
 }

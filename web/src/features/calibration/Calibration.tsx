@@ -71,7 +71,7 @@ export function Calibration({ userId }: { userId: string }) {
             <div className="flex flex-wrap gap-3 items-center">
               <h2>{r.name}</h2><span className="text-primary font-medium">{phases[r.phase]}</span>
             </div>
-            <p>{r.dataset} · {r.size} samples · {r.participants.length} participants</p>
+            <p>{r.dataset} · {r.size} samples · {r.participants.length} participants{r.blind && ' · Blind annotation'}</p>
             {r.phase === 'active' && <Progress round={r} userId={userId} />}
           </div>
           <Button variant="outline" onClick={() => open(r.id)}>
@@ -150,7 +150,7 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
         <h2>{round.name}</h2><span className="font-medium text-primary">{phases[round.phase]}</span>
       </div>
       <p>{round.dataset} · {round.size} samples · {active ? round.participants.length + ' participants' :
-        round.submitted.length + ' submissions'}</p>
+        round.submitted.length + ' submissions'}{round.blind && ' · Blind annotation'}</p>
       {round.instructions && <p className="whitespace-pre-wrap border-l-2 border-primary pl-3">{round.instructions}</p>}
       {active && <Progress round={round} userId={userId} />}
       {active && admin && <details>
@@ -176,11 +176,14 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
       : !items.data || !labels.data ? <Loading />
       : active ? <>
         <div className="flex gap-3 flex-wrap items-center">
-          {pending ? <Button onClick={() => setIndex(pending.sample_index)}>Continue verification</Button>
+          {pending ? <Button onClick={() => setIndex(pending.sample_index)}>
+            {round.blind ? 'Continue annotation' : 'Continue verification'}
+          </Button>
             : <Button disabled={advance.isPending} onClick={() => {
               if (window.confirm('Submit and lock all your answers for this round?')) advance.mutate('submit')
             }}>Submit round</Button>}
-          <p>Confirm every sample, including unchanged tags. You can revise answers until you submit.</p>
+          <p>{round.blind ? 'Annotate from scratch. Confirm samples with no entities too.'
+            : 'Confirm every sample, including unchanged tags.'} You can revise answers until you submit.</p>
         </div>
         <section className="sample-list" aria-label="Calibration samples">
           {rows.map(row => <button key={row.sample_index} className="sample-row" onClick={() => setIndex(row.sample_index)}>
@@ -193,7 +196,7 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
           sample={{ ...current, annotations: current.answers[userId]?.annotations ?? current.original,
             review_status: current.answers[userId] ? 'completed' : 'pending' }}
           calibration={{
-            original: { text: current.text, annotations: current.original }, action: 'Confirm & next',
+            original: { text: current.text, annotations: current.original }, action: 'Confirm & next', blind: round.blind,
             busy: save.isPending, error, notice: 'Calibration · ' + (rows.indexOf(current) + 1) + ' / ' + round.size,
             close: () => { save.reset(); setIndex(undefined) },
             move: delta => { save.reset(); setIndex(rows[rows.indexOf(current) + delta]?.sample_index ?? index) },

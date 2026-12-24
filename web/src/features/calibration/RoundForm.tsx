@@ -5,8 +5,9 @@ import { formatSupabaseError } from '@/lib/supabase/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
-import { useProjectMembers, useProjectLabels } from '../projects/queries'
+import { useAssignmentMembers, useProjectLabels } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { useDatasets } from '../datasets/queries'
 import { resolveIds } from '../review/id-queue'
@@ -21,7 +22,7 @@ export function RoundForm({ round, dataset, userId, open }: {
 }) {
   const { id, names } = useProject()
   const datasets = useDatasets(id)
-  const members = useProjectMembers(id)
+  const members = useAssignmentMembers(id, true)
   const labels = useProjectLabels(id)
   const client = useQueryClient()
   const [mode, setMode] = useState(round?.indices.length ? 'manual' : round?.labels.length ? 'labels' : 'random')
@@ -40,10 +41,21 @@ export function RoundForm({ round, dataset, userId, open }: {
   const byId = mode === 'ids' || batch
   const incomplete = byId && (!matches?.rows.length || matches.missing.length > 0 || matches.duplicates > 0
     || (batch && matches.rows.length !== 300))
-  const [selected, select] = useState(round?.participants)
+  const [single, setSingle] = useState(round?.participants)
+  const [teams, setTeams] = useState<string[][]>([[], [], []])
+  const [blind, setBlind] = useState(round?.blind ?? false)
+  const [blindTeams, setBlindTeams] = useState([false, false, false])
   const [filter, setFilter] = useState(round?.labels ?? [])
   const eligible = (members.data ?? []).filter(m => m.role !== 'viewer')
-  const participants = eligible.map(m => m.user_id).filter(uid => !selected || selected.includes(uid))
+  const reviewers = eligible.map(m => m.user_id)
+  const groups = (batch ? teams : [single]).map((selection, i) => ({
+    name: batch ? 'Round ' + (i + 1) : 'Participants',
+    participants: reviewers.filter(uid => !selection || selection.includes(uid)),
+    select: (ids: string[]) => batch ? setTeams(teams.map((team, j) => i === j ? ids : team)) : setSingle(ids),
+    blind: batch ? blindTeams[i] : blind,
+    setBlind: (value: boolean) => batch ? setBlindTeams(blindTeams.map((b, j) => i === j ? value : b)) : setBlind(value),
+  }))
+  const missingTeam = groups.some(group => group.participants.length < 2)
   const save = useMutation({
     mutationFn: async ({ form, start }: { form: FormData; start: boolean }) => {
       const field = (name: string) => String(form.get(name) ?? '').trim()
@@ -51,12 +63,13 @@ export function RoundForm({ round, dataset, userId, open }: {
       if (!field('name')) throw new Error('Enter a round name.')
       const settings = {
         p_dataset: field('dataset'), p_name: field('name'), p_instructions: field('instructions'),
-        p_members: participants, p_start: start,
+        p_members: groups[0].participants, p_start: start,
       }
       if (batch) {
         // The ID map retains file order. The matched rows are sorted by dataset index.
         const { error } = await supabase.rpc('create_calibration_rounds_by_id', {
           ...settings, p_sample_ids: [...matches!.versions.keys()],
+          p_members_2: groups[1].participants, p_members_3: groups[2].participants, p_blind: blindTeams,
         })
         if (error) throw error
         return
@@ -66,7 +79,7 @@ export function RoundForm({ round, dataset, userId, open }: {
       if (indices.some(i => !Number.isSafeInteger(i) || i < 0 || i > 2147483647) || new Set(indices).size !== indices.length)
         throw new Error('Enter distinct sample numbers starting at 1.')
       const { data, error } = await supabase.rpc('configure_calibration', {
-        ...settings, p_round: round?.id,
+        ...settings, p_round: round?.id, p_blind: blind,
         p_size: indices.length || Number(field('size')), p_indices: indices, p_labels: mode === 'labels' ? filter : [],
       })
       if (error) throw error
@@ -86,7 +99,7 @@ export function RoundForm({ round, dataset, userId, open }: {
   if (failed) return <Failure error={failed.error} retry={failed.refetch} />
   if (!datasets.data || !members.data || !labels.data) return <Loading />
   if (!datasets.data.length) return <Empty title="No datasets">Import a dataset to start calibration.</Empty>
-  const disabled = save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length) || incomplete
+  const disabled = save.isPending || missingTeam || (mode === 'labels' && !filter.length) || incomplete
   return <form className="max-w-3xl space-y-6" onSubmit={submit}>
     <h2>{round ? 'Edit draft' : 'New round'}</h2>
     <label className="grid gap-2">Round name
@@ -117,7 +130,7 @@ export function RoundForm({ round, dataset, userId, open }: {
     </fieldset>}
     {byId ? <div className="grid gap-2">
       {batch && <p>Upload 300 distinct IDs in order. Entries 1–100 go to Round 1, 101–200 to Round 2
-        and 201–300 to Round 3. All three use the same participants and instructions.</p>}
+        and 201–300 to Round 3. Choose participants for each round below.</p>}
       <label className="grid gap-2">Sample ID file
         <Input type="file" accept=".json,.jsonl,.csv" required disabled={save.isPending}
           onChange={event => {
@@ -145,16 +158,52 @@ export function RoundForm({ round, dataset, userId, open }: {
     </label> : <label className="grid gap-2">Number of samples
       <Input className="max-w-40" required name="size" type="number" min={1} defaultValue={round?.size ?? 50} />
     </label>}
-    <fieldset>
-      <legend>Participants · {participants.length} selected</legend>
-      <label className="flex gap-2 items-center my-2"><input type="checkbox" checked={participants.length === eligible.length}
-        onChange={e => select(e.target.checked ? undefined : [])} /> Select all</label>
-      {eligible.map(m => <label key={m.user_id} className="flex items-center gap-3 py-2 border-t">
-        <input type="checkbox" checked={participants.includes(m.user_id)} onChange={() => select(toggle(participants, m.user_id))} />
-        <span className="text-sm break-all" title={m.user_id}>{names.get(m.user_id) ?? (m.user_id === userId ? 'You' : m.user_id)}</span>
-        <span className="text-muted-foreground capitalize ml-auto">{m.role}</span>
-      </label>)}
-      {participants.length < 2 && <p>Select at least two project members with review access.</p>}
+    <fieldset className="min-w-0 space-y-3" disabled={save.isPending}>
+      <legend>Participants</legend>
+      <Table aria-label="Round participants">
+        <TableHeader><TableRow>
+          <TableHead>Member</TableHead>
+          {groups.map(group => <TableHead key={group.name} className="text-center">
+            {batch && <span className="block">{group.name}</span>}
+            <span className={group.participants.length < 2 ? 'text-destructive' : 'text-muted-foreground'}>
+              {group.participants.length} selected
+            </span>
+          </TableHead>)}
+        </TableRow></TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>Select all</TableCell>
+            {groups.map(group => <TableCell key={group.name} className="text-center">
+              <input type="checkbox" className="size-4 accent-link" aria-label={batch ? 'Select all · ' + group.name : 'Select all'}
+                checked={!!eligible.length && group.participants.length === eligible.length}
+                onChange={e => group.select(e.target.checked ? reviewers : [])} />
+            </TableCell>)}
+          </TableRow>
+          {eligible.map(m => {
+            const name = names.get(m.user_id) ?? (m.user_id === userId ? 'You' : m.email ?? m.user_id)
+            return <TableRow key={m.user_id}>
+              <TableCell className="whitespace-normal wrap-anywhere" title={m.email ?? m.user_id}>
+                {name} <span className="text-muted-foreground capitalize">· {m.role}</span>
+              </TableCell>
+              {groups.map(group => <TableCell key={group.name} className="text-center">
+                <input type="checkbox" className="size-4 accent-link" aria-label={batch ? name + ' · ' + group.name : name}
+                  checked={group.participants.includes(m.user_id)}
+                  onChange={() => group.select(toggle(group.participants, m.user_id))} />
+              </TableCell>)}
+            </TableRow>
+          })}
+          <TableRow className="bg-muted">
+            <TableCell className="whitespace-normal font-medium">Blind annotation</TableCell>
+            {groups.map(group => <TableCell key={group.name} className="text-center">
+              <input type="checkbox" className="size-4 accent-link" checked={group.blind}
+                aria-label={batch ? 'Blind annotation · ' + group.name : 'Blind annotation'}
+                onChange={e => group.setBlind(e.target.checked)} />
+            </TableCell>)}
+          </TableRow>
+        </TableBody>
+      </Table>
+      {missingTeam && <p>Select at least two participants for each round.</p>}
+      <p className="text-sm">In blind rounds, participants start with no tags. Original tags appear when discussion starts.</p>
     </fieldset>
     <label className="grid gap-2">Instructions (optional)
       <Textarea name="instructions" defaultValue={round?.instructions} />

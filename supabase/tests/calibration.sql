@@ -108,6 +108,27 @@ begin
   rid := configure_calibration(run.dataset_id,'Manual','',1,'{}','{0}',members,true);
   assert calibration_items(rid)->0->>'text'='An';
   assert jsonb_array_length(calibration_items(rid)->0->'original')=1;
+
+  rid := configure_calibration(run.dataset_id,'Blind','',1,'{NAME}','{}',members,false,p_blind=>true);
+  assert (select value->>'blind'='true' from jsonb_array_elements(calibration_rounds(project)) where value->>'id'=rid::text);
+  perform configure_calibration(run.dataset_id,'Blind','',1,'{NAME}','{}',members,true,rid);
+  assert (select value->'labels'='[]'::jsonb from jsonb_array_elements(calibration_rounds(project)) where value->>'id'=rid::text);
+  assert calibration_items(rid)->0->'original'='[]'::jsonb;
+  saved := save_calibration(rid,0,original,0);
+  assert saved->0->>'origin'='manual' and saved->0->>'tagged_by'=owner_id::text;
+  assert calibration_items(rid)->0->'answers'->(owner_id::text)->'annotations'=saved;
+  perform advance_calibration(rid,'submit');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  assert calibration_items(rid)->0->'original'='[]'::jsonb;
+  assert calibration_items(rid)->0->'answers'='{}'::jsonb;
+  perform save_calibration(rid,0,'[]',0);
+  perform advance_calibration(rid,'submit');
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  assert calibration_items(rid)->0->'original'='[]'::jsonb;
+  perform advance_calibration(rid,'discuss');
+  assert calibration_items(rid)->0->'original'->0->>'origin'='import';
+  assert calibration_items(rid)->0->'answers'->(owner_id::text)->'annotations'=saved;
+  assert calibration_items(rid)->0->'answers'->(reviewer::text)->'annotations'='[]'::jsonb;
   perform set_project_member(project,reviewer,null);
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
   assert calibration_items(rid)='[]'::jsonb;

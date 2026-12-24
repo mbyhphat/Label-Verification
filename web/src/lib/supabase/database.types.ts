@@ -446,6 +446,7 @@ export type Database = {
         Args: {
           p_dataset: string; p_name: string; p_instructions: string; p_size: number
           p_labels: string[]; p_indices: number[]; p_members: string[]; p_start: boolean; p_round?: string
+          p_blind?: boolean
         }
         Returns: string
       }
@@ -453,6 +454,7 @@ export type Database = {
         Args: {
           p_dataset: string; p_name: string; p_instructions: string
           p_sample_ids: string[]; p_members: string[]; p_start: boolean
+          p_members_2?: string[]; p_members_3?: string[]; p_blind?: boolean[]
         }
         Returns: undefined
       }

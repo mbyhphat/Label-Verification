@@ -90,14 +90,15 @@ export async function installApi(page, t) {
       case 'calibration_rounds': return scalar('select calibration_rounds($1)', [body.p_project])
       case 'calibration_items': return scalar('select calibration_items($1)', [body.p_round])
       case 'create_calibration_rounds_by_id':
-        await rows('select create_calibration_rounds_by_id($1,$2,$3,$4,$5,$6)', [
+        await rows('select create_calibration_rounds_by_id($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
           body.p_dataset, body.p_name, body.p_instructions, body.p_sample_ids, body.p_members, body.p_start,
+          body.p_members_2, body.p_members_3, body.p_blind,
         ])
         return null
       case 'configure_calibration':
-        return scalar('select configure_calibration($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
+        return scalar('select configure_calibration($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [
           body.p_dataset, body.p_name, body.p_instructions, body.p_size, body.p_labels, body.p_indices,
-          body.p_members, body.p_start, body.p_round ?? null,
+          body.p_members, body.p_start, body.p_round ?? null, body.p_blind,
         ])
       case 'save_calibration':
         return scalar('select save_calibration($1,$2,$3,$4,$5,$6)', [

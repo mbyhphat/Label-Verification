@@ -48,6 +48,7 @@ const shortcuts = [
 const discard = 'Discard unsaved changes to this sample?'
 
 type CalibrationSession = {
+  blind?: boolean
   original: Draft
   action: string
   notice: string
@@ -270,7 +271,9 @@ export function SampleDialog(props: DialogProps) {
       <>
         {!showHistory && !readOnly && !preview && <div className="editor-tools">
           {calibration ? <Button variant="outline" size="sm" disabled={busy}
-            onClick={() => update(commit(history, calibration.original))}>Reset to original</Button>
+            onClick={() => update(commit(history, calibration.original))}>
+            {calibration.blind ? 'Clear tags' : 'Reset to original'}
+          </Button>
           : <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
             <PencilLine />Edit text
           </Button>}
