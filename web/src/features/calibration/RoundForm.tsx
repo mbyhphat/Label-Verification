@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { Empty, Failure, Loading } from '@/components/layout/Feedback'
 import { useProjectMembers, useProjectLabels } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { useDatasets } from '../datasets/queries'
+import { resolveIds } from '../review/id-queue'
 import type { Round } from './agreement'
 
 function toggle(list: string[], value: string) {
@@ -24,6 +25,18 @@ export function RoundForm({ round, dataset, userId, open }: {
   const labels = useProjectLabels(id)
   const client = useQueryClient()
   const [mode, setMode] = useState(round?.indices.length ? 'manual' : round?.labels.length ? 'labels' : 'random')
+  const [selectedDataset, setSelectedDataset] = useState(round?.dataset_id ?? dataset)
+  const datasetId = datasets.data?.find(d => d.id === selectedDataset)?.id ?? datasets.data?.[0]?.id
+  const [upload, setUpload] = useState<{ file: File; key: string }>()
+  const lookup = useQuery({
+    queryKey: ['calibration-ids', datasetId, upload?.key],
+    queryFn: datasetId && upload ? ({ signal }) => resolveIds(datasetId, upload.file, signal) : skipToken,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  const matches = lookup.data
+  const incomplete = mode === 'ids' && (!matches?.rows.length || matches.missing.length > 0 || matches.duplicates > 0)
   const [selected, select] = useState(round?.participants)
   const [filter, setFilter] = useState(round?.labels ?? [])
   const eligible = (members.data ?? []).filter(m => m.role !== 'viewer')
@@ -31,7 +44,9 @@ export function RoundForm({ round, dataset, userId, open }: {
   const save = useMutation({
     mutationFn: async ({ form, start }: { form: FormData; start: boolean }) => {
       const field = (name: string) => String(form.get(name) ?? '').trim()
-      const indices = mode === 'manual' ? field('samples').split(/[\s,]+/).map(n => Number(n.replace(/^#/, '')) - 1) : []
+      if (incomplete || field('dataset') !== datasetId) throw new Error('Check the selected dataset and sample IDs.')
+      const indices = mode === 'ids' ? matches!.rows.map(row => row.sample_index)
+        : mode === 'manual' ? field('samples').split(/[\s,]+/).map(n => Number(n.replace(/^#/, '')) - 1) : []
       if (indices.some(i => !Number.isSafeInteger(i) || i < 0 || i > 2147483647) || new Set(indices).size !== indices.length)
         throw new Error('Enter distinct sample numbers starting at 1.')
       if (!field('name')) throw new Error('Enter a round name.')
@@ -57,6 +72,7 @@ export function RoundForm({ round, dataset, userId, open }: {
   if (failed) return <Failure error={failed.error} retry={failed.refetch} />
   if (!datasets.data || !members.data || !labels.data) return <Loading />
   if (!datasets.data.length) return <Empty title="No datasets">Import a dataset to start calibration.</Empty>
+  const disabled = save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length) || incomplete
   return <form className="max-w-3xl space-y-6" onSubmit={submit}>
     <h2>{round ? 'Edit draft' : 'New round'}</h2>
     <label className="grid gap-2">Round name
@@ -64,14 +80,15 @@ export function RoundForm({ round, dataset, userId, open }: {
     </label>
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="grid gap-2 min-w-0">Dataset
-        <select name="dataset" defaultValue={round?.dataset_id ?? dataset ?? undefined}>
+        <select name="dataset" value={datasetId} onChange={e => setSelectedDataset(e.target.value)}>
           {datasets.data.map(d => <option value={d.id} key={d.id}>{d.name}</option>)}
         </select>
       </label>
       <label className="grid gap-2">Sampling
-        <select value={mode} onChange={e => setMode(e.target.value)}>
+        <select value={mode} onChange={e => { setMode(e.target.value); setUpload(undefined) }}>
           <option value="random">Random</option><option value="labels">Random by label</option>
           <option value="manual">Manual selection</option>
+          <option value="ids">Sample IDs</option>
         </select>
       </label>
     </div>
@@ -83,8 +100,29 @@ export function RoundForm({ round, dataset, userId, open }: {
         </label>)}
       </div>
     </fieldset>}
-    {mode === 'manual' ? <label className="grid gap-2">Sample numbers, separated by commas or spaces
-      <Textarea required name="samples" placeholder="#00001, #00042" defaultValue={round?.indices.map(i => i + 1).join(', ')} />
+    {mode === 'ids' ? <div className="grid gap-2">
+      <label className="grid gap-2">Sample ID file
+        <Input type="file" accept=".json,.jsonl,.csv" required disabled={save.isPending}
+          onChange={event => {
+            const file = event.target.files?.[0]
+            setUpload(file ? { file, key: crypto.randomUUID() } : undefined)
+          }} />
+      </label>
+      <p>Use a JSON list of UUIDs or JSON, JSONL or CSV rows with a sample_id field.
+        Only IDs are used. Drafts reopen as manual selections.</p>
+      {lookup.isFetching && <p role="status">Matching sample IDs…</p>}
+      {lookup.isError && <p role="alert" className="text-destructive">{formatSupabaseError(lookup.error)}</p>}
+      {matches && <>
+        <p role="status">{matches.rows.length} of {matches.versions.size} unique IDs matched</p>
+        {!!matches.duplicates && <p role="alert" className="text-destructive">Remove duplicate IDs before saving this round.</p>}
+        {!!matches.missing.length && <details className="text-destructive">
+          <summary className="cursor-pointer">Some IDs are missing. Check the dataset or file.</summary>
+          <pre className="max-h-40 overflow-auto text-sm">{matches.missing.join('\n')}</pre>
+        </details>}
+      </>}
+    </div> : mode === 'manual' ? <label className="grid gap-2">Sample numbers, separated by commas or spaces
+      <Textarea key={datasetId} required name="samples" placeholder="#00001, #00042"
+        defaultValue={round?.dataset_id === datasetId ? round?.indices.map(i => i + 1).join(', ') : ''} />
     </label> : <label className="grid gap-2">Number of samples
       <Input className="max-w-40" required name="size" type="number" min={1} defaultValue={round?.size ?? 50} />
     </label>}
@@ -106,10 +144,8 @@ export function RoundForm({ round, dataset, userId, open }: {
     {save.error && <p role="alert" className="text-destructive">{formatSupabaseError(save.error)}</p>}
     <div className="flex gap-2 flex-wrap">
       <Button variant="outline" type="button" disabled={save.isPending} onClick={() => open()}>Cancel</Button>
-      <Button variant="outline" type="submit" value="draft"
-        disabled={save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length)}>Save draft</Button>
-      <Button type="submit" value="start"
-        disabled={save.isPending || participants.length < 2 || (mode === 'labels' && !filter.length)}>Start round</Button>
+      <Button variant="outline" type="submit" value="draft" disabled={disabled}>Save draft</Button>
+      <Button type="submit" value="start" disabled={disabled}>Start round</Button>
     </div>
   </form>
 }

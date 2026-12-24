@@ -19,6 +19,14 @@ test('read CSV by header, including quoted fields, or a single UUID per line', (
   assert.deepEqual([...parseSampleIds('sample_id\n' + a).versions.keys()], [a])
 })
 
+test('read prediction JSONL by sample_id and report malformed lines', () => {
+  const first = JSON.stringify({ sample_id: b, gt: [], predictions: [{ label: 'ignored' }] })
+  const second = JSON.stringify({ sample_id: a })
+  assert.deepEqual([...parseSampleIds(first + '\r\n\n' + second).versions.keys()], [b, a])
+  assert.throws(() => parseSampleIds(first + '\n{'), /line 2/)
+  assert.throws(() => parseSampleIds(first + '\n{}'), /item 2/)
+})
+
 test('reject empty lists, broken rows, display numbers and ambiguous versions', () => {
   for (const input of ['', '[]', '[', '[null]', '#00001', 'sample_id', 'sample_id\n' + a + '\nbad',
     'sample_id,version\n' + a + ',0', 'sample_id,version\n' + a + ',1\n' + a + ',2',

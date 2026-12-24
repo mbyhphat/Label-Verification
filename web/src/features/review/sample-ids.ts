@@ -34,6 +34,12 @@ export function parseSampleIds(input: string) {
   if (text.startsWith('[')) {
     try { rows = JSON.parse(text) }
     catch { throw new Error('Invalid JSON. Choose an array of UUIDs or exported samples.') }
+  } else if (text.startsWith('{')) {
+    rows = text.split(/\r?\n/).flatMap((line, i) => {
+      if (!line.trim()) return []
+      try { return [JSON.parse(line)] }
+      catch { throw new Error('Invalid JSONL at line ' + (i + 1) + '. Use one object per line.') }
+    })
   } else rows = csvRows(text)
   if (!Array.isArray(rows) || !rows.length) throw new Error('Choose a non-empty sample ID list.')
 
