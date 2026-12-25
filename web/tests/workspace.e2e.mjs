@@ -249,6 +249,9 @@ test('Inline labels fit adjacent spans and preserve source offsets when editing'
   assert.equal(await saved.textContent(), 'at 22')
   assert.equal(await saved.getAttribute('data-label'), 'DURATION')
   assert.equal(await article.textContent(), source)
+  await page.getByRole('button', { name: 'Approve & lock' }).click()
+  await page.getByText('#00001 approved and locked. No pending samples are available in this dataset.').waitFor()
+  assert.equal(await page.locator('.sample-dialog').count(), 0)
   assert.deepEqual(errors, [])
 })
 
@@ -482,8 +485,16 @@ test('Import, page through samples, edit, complete, lock, export, rename and del
   await button('Cancel').click()
   await page.locator('.sample-dialog').waitFor({ state: 'detached' })
   await text('#00001').click()
+  await page.route('**/rpc/manage_open_sample', route => route.fulfill({
+    status: 503, headers: { 'access-control-allow-origin': '*' }, json: { message: 'Offline' },
+  }), { times: 1 })
   await button('Approve & lock').click()
+  await text('Offline').waitFor()
+  await text('Sample #00001').waitFor()
+  await button('Approve & lock').click()
+  await text('Sample #00004').waitFor()
   await text('#00001 approved and locked.').waitFor()
+  await button('Cancel').click()
 
   await link('Exports')
   const [audit] = await Promise.all([page.waitForEvent('download'), button('Download audit').click()])
@@ -588,8 +599,9 @@ test('Review and assign a shuffled fold by UUID without leaving the selected sam
   await button('Remove tag 1').click()
   await button('Complete & next').click()
   await text('Sample #00103').waitFor()
-  await button('Complete & next').click()
-  await page.getByText(/No more matching samples/).waitFor()
+  await button('Complete').click()
+  await button('Approve & lock').click()
+  await text('#00103 approved and locked. No more matching samples.').waitFor()
   assert.equal(await page.locator('.sample-dialog').count(), 0)
   const csv = ['sample_id,version', rows[100].sample_id + ',1', rows[0].sample_id + ',1',
     rows[0].sample_id + ',1', '11111111-1111-1111-1111-111111111111,1'].join('\n')
@@ -641,8 +653,8 @@ test('An owner assigns completed samples to another reviewer for an independent 
   await text('#00001').click()
   await button('Complete').click()
   await button('Approve & lock').click()
+  await text('Sample #00002').waitFor()
   await text('#00001 approved and locked.').waitFor()
-  await text('#00002').click()
   for (const number of ['00003', '00004']) {
     await button('Complete & next').click()
     await text('Sample #' + number).waitFor()

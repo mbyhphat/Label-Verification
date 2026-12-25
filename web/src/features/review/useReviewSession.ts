@@ -233,6 +233,15 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     }
   }
 
+  async function advance(message: string) {
+    held.current = null
+    setSample(null)
+    if (!mounted.current) return
+    setNotice(message)
+    if (match || assignment || ids) await move(1, message)
+    else await start(undefined, message)
+  }
+
   async function manage(action: 'approve' | 'unlock' | 'delete') {
     if (!sample || viewer || busy || lock !== 'active') return
     const number = sampleNumber(sample.sample_index)
@@ -248,10 +257,13 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     if (error) {
       if (sample.lock_token && ['lock_required', 'stale_version', 'not_allowed'].includes(error.message)) setLock('lost')
       setError(formatSupabaseError(error))
+    } else if (action === 'approve') {
+      refresh(true, mounted.current)
+      return advance(number + ' approved and locked.')
     } else {
       held.current = null
       setSample(null)
-      const messages = { approve: ' approved and locked.', unlock: ' unlocked.', delete: ' deleted.' }
+      const messages = { unlock: ' unlocked.', delete: ' deleted.' }
       setNotice(number + messages[action])
     }
     setBusy(false)
@@ -309,12 +321,7 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
       }
       return
     }
-    held.current = null
-    setSample(null)
-    if (mounted.current) {
-      if (match || assignment || ids) await move(1, message)
-      else await start(undefined, message)
-    }
+    return advance(message)
   }
 
   return { sample, busy, error, notice, lock, start, close, move, complete, reconnect, manage, match, assignment, ids }
