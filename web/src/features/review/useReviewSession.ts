@@ -258,22 +258,24 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
     refresh(true)
   }
 
-  async function complete(draft: Draft) {
+  async function complete(draft: Draft, after: 'next' | 'stay' = 'next') {
     if (!sample || viewer || busy || lock !== 'active') return
     if (!sample.lock_token && !(assignment && sample.approved_at)) return
     setError('')
     setBusy(true)
     const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
+    const stay = after === 'stay' && !assignment
     let result
     if (assignment) {
       const args = sample.lock_token ? saveArgs(sample, draft) : { p_sample_id: sample.id, p_version: sample.version }
       result = await supabase.rpc('complete_assignment_sample', {
         p_assignment: assignment.id, ...args,
       }).abortSignal(AbortSignal.timeout(20000))
-    } else if (unchanged) {
+    } else if (unchanged && !stay) {
       result = { error: await release(sample) }
     } else {
-      result = await supabase.rpc('save_sample', saveArgs(sample, draft)).abortSignal(AbortSignal.timeout(20000))
+      result = await supabase.rpc(stay ? 'save_and_reopen_sample' : 'save_sample', saveArgs(sample, draft))
+        .abortSignal(AbortSignal.timeout(20000))
     }
     const { error } = result
     if (error || ('data' in result && !result.data)) {
@@ -286,11 +288,29 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
       refresh(!unchanged)
       return
     }
-    held.current = null
-    setSample(null)
     // Refresh the queue once when the reviewer returns.
     refresh(!unchanged, mounted.current)
     const message = sampleNumber(sample.sample_index) + (assignment ? ' checked.' : unchanged ? ' unchanged.' : ' completed.')
+    if (stay && 'data' in result) {
+      try {
+        const saved = parseSample(result.data, datasetId, true)
+        if (!mounted.current) {
+          await release(saved)
+          return
+        }
+        held.current = saved
+        setSample(saved)
+        setNotice(message)
+      } catch (reason) {
+        setLock('lost')
+        setError(formatSupabaseError(reason))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+    held.current = null
+    setSample(null)
     if (mounted.current) {
       if (match || assignment || ids) await move(1, message)
       else await start(undefined, message)

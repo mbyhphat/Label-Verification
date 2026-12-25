@@ -28,6 +28,10 @@ begin
     perform public.manage_open_sample(sample, token, 1, 'delete');
     raise exception 'reviewer deleted sample';
   exception when raise_exception then assert sqlerrm = 'lock_required'; end;
+  begin
+    perform public.save_and_reopen_sample(sample, token, 1, 'one', '[]');
+    raise exception 'reviewer kept the sample open';
+  exception when raise_exception then assert sqlerrm = 'not_allowed'; end;
   perform public.save_sample(sample, token, 1, 'one', '[]');
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
@@ -56,6 +60,13 @@ begin
   assert (select sum(completed) from public.daily_completions(run.dataset_id,'UTC')) = 0;
   assert (select payload from public.read_export_page(batch.id)) = rows -> 0;
   assert (select count(*) from public.audit_events where sample_id = sample) = 4;
+  item := public.open_sample(run.dataset_id);
+  sample := (item ->> 'id')::uuid;
+  token := (item ->> 'lock_token')::uuid;
+  item := public.save_and_reopen_sample(sample, token, 1, 'two edited', '[]');
+  assert (item ->> 'id')::uuid = sample and item ->> 'text' = 'two edited';
+  assert item ->> 'review_status' = 'completed' and item ->> 'approved_at' is null;
+  assert public.manage_open_sample(sample, (item ->> 'lock_token')::uuid, 2, 'approve') = 3;
   reset role;
 end;
 $test$;

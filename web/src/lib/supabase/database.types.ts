@@ -614,6 +614,10 @@ export type Database = {
         }
         Returns: string
       }
+      save_and_reopen_sample: {
+        Args: Database['public']['Functions']['save_sample']['Args']
+        Returns: Json
+      }
       save_sample: {
         Args: {
           p_sample_id: string

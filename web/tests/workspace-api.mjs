@@ -152,7 +152,8 @@ export async function installApi(page, t) {
       case 'release_sample_lock': return scalar('select release_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
       case 'renew_sample_lock': return scalar('select renew_sample_lock($1,$2)', [body.p_sample_id, body.p_token])
       case 'save_sample':
-        return scalar('select save_sample($1,$2,$3,$4,$5)', [
+      case 'save_and_reopen_sample':
+        return scalar('select ' + key + '($1,$2,$3,$4,$5)', [
           body.p_sample_id, body.p_token, body.p_version, body.p_text, JSON.stringify(body.p_annotations),
         ])
       case 'manage_open_sample':
