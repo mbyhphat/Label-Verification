@@ -270,13 +270,14 @@ export function SampleDialog(props: DialogProps) {
       </header>
       <>
         {!showHistory && !readOnly && !preview && <div className="editor-tools">
-          {calibration ? <Button variant="outline" size="sm" disabled={busy}
+          {calibration && <Button variant="outline" size="sm" disabled={busy}
             onClick={() => update(commit(history, calibration.original))}>
-            {calibration.blind ? 'Clear tags' : 'Reset to original'}
-          </Button>
-          : <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
-            <PencilLine />Edit text
+            {calibration.blind ? draft.text === calibration.original.text ? 'Clear tags' : 'Reset text & clear tags' : 'Reset to original'}
           </Button>}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setPreview(draft) }}>
+            <PencilLine />Edit text
+          </Button>
+          {calibration && draft.text !== calibration.original.text && <strong className="text-sm text-primary">Text edited</strong>}
           <Button variant="ghost" size="icon-sm" disabled={busy || !history.past.length} onClick={() => update(undo(history))}
             title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 /></Button>
           <Button variant="ghost" size="icon-sm" disabled={busy || !history.future.length} onClick={() => update(redo(history))}

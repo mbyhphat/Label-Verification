@@ -208,7 +208,7 @@ export function RoundForm({ round, dataset, userId, open }: {
     <label className="grid gap-2">Instructions (optional)
       <Textarea name="instructions" defaultValue={round?.instructions} />
     </label>
-    <p>Starting freezes the imported text and tags for everyone. Reviews and exports stay unchanged.</p>
+    <p>Everyone starts from the same imported snapshot. Edits stay in this round until an admin applies a final decision to the dataset.</p>
     {save.error && <p role="alert" className="text-destructive">{formatSupabaseError(save.error)}</p>}
     <div className="flex gap-2 flex-wrap">
       <Button variant="outline" type="button" disabled={save.isPending} onClick={() => open()}>Cancel</Button>

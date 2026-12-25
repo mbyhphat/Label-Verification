@@ -119,31 +119,44 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
       const { data, error } = await supabase.rpc('save_calibration', {
         p_round: round.id, p_index: item.sample_index, p_version: item.answers[userId]?.version ?? 0,
         p_annotations: draft.annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
-        p_decision: !active, p_note: note ?? '',
+        p_decision: !active, p_note: note ?? '', p_text: draft.text,
       })
       if (error) throw error
       return data as Annotation[]
     },
-    onSuccess: async (tags, { item, note }) => {
+    onSuccess: async (tags, { item, draft }) => {
+      if (!active) return client.invalidateQueries({ queryKey })
       await client.cancelQueries({ queryKey })
       client.setQueryData<Item[]>(queryKey, rows => rows?.map(row => {
         if (row.sample_index !== item.sample_index) return row
-        if (!active) return { ...row, decision: tags, note: note ?? '' }
-        return { ...row, answers: { [userId]: { annotations: tags, version: (item.answers[userId]?.version ?? 0) + 1 } } }
+        return { ...row, answers: { [userId]: { annotations: tags, edited_text: draft.text === item.text ? null : draft.text,
+          version: (item.answers[userId]?.version ?? 0) + 1 } } }
       }))
-      if (active) {
-        const pending = items.data?.filter(i => i.sample_index !== item.sample_index && !i.answers[userId]) ?? []
-        setIndex((pending.find(i => i.sample_index > item.sample_index) ?? pending[0])?.sample_index)
-        void invalidate()
+      const pending = items.data?.filter(i => i.sample_index !== item.sample_index && !i.answers[userId]) ?? []
+      setIndex((pending.find(i => i.sample_index > item.sample_index) ?? pending[0])?.sample_index)
+      void invalidate()
+    },
+  })
+  const apply = useMutation({
+    mutationFn: async (item: Item) => {
+      const { error } = await supabase.rpc('apply_calibration_decision', {
+        p_round: round.id, p_index: item.sample_index, p_version: item.current_sample!.version,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      for (const key of [['samples', round.dataset_id], ['statistics', round.dataset_id], ['assignments']]) {
+        void client.invalidateQueries({ queryKey: key })
       }
     },
+    onSettled: () => client.invalidateQueries({ queryKey }),
   })
   const rows = items.data ?? []
   const current = rows.find(i => i.sample_index === index)
   const pending = rows.find(i => !i.answers[userId])
   const canDiscuss = round.submitted.length >= 2
   const missing = round.participants.length - round.submitted.length
-  const error = save.error ? formatSupabaseError(save.error) : ''
+  const error = save.error || apply.error ? formatSupabaseError(save.error ?? apply.error) : ''
   return <div className="stack">
     <section className="space-y-3 wrap-anywhere">
       <div className="flex flex-wrap gap-3 items-center">
@@ -187,13 +200,16 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
         </div>
         <section className="sample-list" aria-label="Calibration samples">
           {rows.map(row => <button key={row.sample_index} className="sample-row" onClick={() => setIndex(row.sample_index)}>
-            <code>{sampleNumber(row.sample_index)}</code><span className="preview">{row.text}</span>
+            <code>{sampleNumber(row.sample_index)}</code><span className="preview">
+              {row.answers[userId]?.edited_text && <strong className="text-primary">Text edited · </strong>}
+              {row.answers[userId]?.edited_text ?? row.text}</span>
             <small>{(row.answers[userId]?.annotations ?? row.original).length} tags</small>
             {row.answers[userId] ? <span className="status completed">Confirmed</span> : <span className="status pending">Pending</span>}
           </button>)}
         </section>
         {current && <SampleDialog key={index} userId={userId} labels={labels.data}
-          sample={{ ...current, annotations: current.answers[userId]?.annotations ?? current.original,
+          sample={{ ...current, text: current.answers[userId]?.edited_text ?? current.text,
+            annotations: current.answers[userId]?.annotations ?? current.original,
             review_status: current.answers[userId] ? 'completed' : 'pending' }}
           calibration={{
             original: { text: current.text, annotations: current.original }, action: 'Confirm & next', blind: round.blind,
@@ -203,8 +219,9 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
             complete: draft => save.mutate({ item: current, draft }),
           }} />}
       </> : <Results items={rows} members={round.submitted} labels={labels.data} userId={userId}
-        editable={admin && round.phase === 'discussion'} busy={save.isPending || advance.isPending}
-        close={() => advance.mutate('close')} error={error} reset={save.reset}
+        editable={admin && round.phase === 'discussion'} busy={save.isPending || advance.isPending || apply.isPending}
+        apply={admin ? apply.mutate : undefined}
+        close={() => advance.mutate('close')} error={error} reset={() => { save.reset(); apply.reset() }}
         resolve={(item, draft, note, done) => save.mutate({ item, draft, note }, { onSuccess: done })} />)}
   </div>
 }
